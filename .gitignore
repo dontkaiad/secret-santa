@@ -25,3 +25,6 @@ frontend/dist/
 .DS_Store
 .idea/
 .vscode/
+
+# local Claude Code settings (author/committer guard); never commit
+.claude/settings.local.json
