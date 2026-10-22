@@ -10,11 +10,11 @@
   --tabbar-h: 64px;
   color-scheme: dark;
 
-  --font-display: 'Philosopher', Georgia, 'Times New Roman', serif;
+  --font-display: 'Lobster', 'Segoe Script', cursive;
   --font-body: 'Lora', Georgia, 'Times New Roman', serif;
-  --h1: 2.1rem;
-  --h2: 1.5rem;
-  --h1-weight: 700;
+  --h1: 2.6rem;
+  --h2: 1.8rem;
+  --h1-weight: 400;
 
   --sky-top: #051817;
   --sky-mid: #0c2e2c;
@@ -417,13 +417,3 @@ input, textarea, select { font: inherit; font-size: 16px; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
-
-/* ---- design kit (dev only) ---- */
-.spec-head { font-size: 1.9rem; line-height: 1.2; color: var(--heading); margin: 0 0 6px; font-weight: 400; }
-.spec-sub { font-size: 1.15rem; line-height: 1.3; color: var(--heading); margin: 0 0 10px; font-weight: 400; }
-.spec-body { margin: 0; font-family: var(--font-body); }
-.f0 { font-family: 'Philosopher', serif; font-weight: 700; }
-.f1 { font-family: 'Lobster', cursive; }
-.f2 { font-family: 'Pacifico', cursive; }
-.f3 { font-family: 'Ruslan Display', cursive; }
-.f4 { font-family: 'Pangolin', cursive; }
