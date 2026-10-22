@@ -111,15 +111,12 @@ export default function Snow() {
     readColor();
     resize();
     frame = requestAnimationFrame(draw);
-    const scheme = media('(prefers-color-scheme: dark)');
     window.addEventListener('resize', resize);
     document.addEventListener('visibilitychange', onVisibility);
-    scheme.addEventListener('change', readColor);
     return () => {
       cancelAnimationFrame(frame);
       window.removeEventListener('resize', resize);
       document.removeEventListener('visibilitychange', onVisibility);
-      scheme.removeEventListener('change', readColor);
     };
   }, [enabled]);
 

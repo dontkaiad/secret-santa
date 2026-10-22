@@ -1,122 +1,15 @@
 /* ==========================================================================
-   Winter-night theme. The dark theme leads (deep night sky, warm lights); the
-   light theme is the same scene as a cosy morning.
-   Two looks are compared via <html data-variant="a|b">; the chosen one will
-   replace the other.
+   Winter-night theme (dark only): a pine-green night sky, warm lights.
 
    There are NO inline styles anywhere in the app: the page is served with a CSP
    (default-src 'self') that forbids them. Everything is a class or a variable.
    ========================================================================== */
 
-/* ---- variant A (default), dark: violet night, script headings ---- */
 :root {
-  --font-display: 'Marck Script', 'Segoe Script', 'Brush Script MT', cursive;
-  --font-body: 'Nunito', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
-  --h1: 2.9rem;
-  --h2: 2rem;
-  --h1-weight: 400;
-
-  --sky-top: #0c0a24;
-  --sky-mid: #1b1445;
-  --sky-bot: #33235f;
-  --horizon: rgba(120, 70, 130, 0.45);
-  --star: rgba(255, 244, 220, 0.9);
-
-  --ink: #f7eee6;
-  --muted: #c2b6d6;
-  --heading: #ffd98a;
-  --glow-text: rgba(255, 196, 90, 0.5);
-
-  --b0: #ff6f91;   /* cranberry */
-  --b1: #ffcf6b;   /* gold */
-  --b2: #5fd9a3;   /* green */
-  --b3: #6cc8ff;   /* blue */
-  --wire: rgba(255, 235, 200, 0.28);
-
-  --panel-top: rgba(52, 40, 108, 0.9);
-  --panel-bot: rgba(31, 23, 71, 0.92);
-  --panel-line: rgba(255, 221, 160, 0.16);
-  --panel-shadow: 0 14px 30px rgba(4, 2, 20, 0.5), 0 2px 0 rgba(255, 255, 255, 0.04) inset;
-  --cap: rgba(244, 248, 255, 0.96);
-  --cap-shadow: rgba(8, 4, 30, 0.45);
-
-  --tree-far: #1a1345;
-  --tree-near: #0b0826;
-  --snow-rgb: 255, 255, 255;
-
-  --btn-top: #cf3d5d;
-  --btn-bot: #a42a49;
-  --btn-edge: #7c1c38;
-  --btn-glow: rgba(255, 120, 150, 0.65);
   --btn-ink: #ffffff;
-  --ghost-line: rgba(255, 221, 160, 0.4);
-  --focus: #ffd98a;
-
-  --chip-ready-bg: rgba(95, 217, 163, 0.16);
-  --chip-ready-ink: #8ef0c4;
-  --chip-wait-ink: #c2b6d6;
-  --avatar-bg: linear-gradient(145deg, #5a3fa6, #2c2062);
-  --plate-top: #1b1440;
-  --plate-bot: #0f0a2b;
-  --digit: #ffd98a;
-  --digit-glow: rgba(255, 196, 90, 0.75);
-
-  --tabbar-bg: rgba(24, 17, 58, 0.96);
   --tabbar-h: 64px;
-  color-scheme: dark light;
-}
+  color-scheme: dark;
 
-/* ---- variant A, light: cosy morning ---- */
-@media (prefers-color-scheme: light) {
-  :root {
-    --sky-top: #fff1dc;
-    --sky-mid: #ffe3d2;
-    --sky-bot: #f1dcef;
-    --horizon: rgba(255, 190, 150, 0.35);
-    --star: rgba(190, 150, 90, 0.55);
-
-    --ink: #3a2a4a;
-    --muted: #6d5e7b;
-    --heading: #8f2f55;
-    --glow-text: rgba(255, 255, 255, 0.9);
-
-    --b0: #d9446b;
-    --b1: #e5a21f;
-    --b2: #2f9b6b;
-    --b3: #3b95d1;
-    --wire: rgba(120, 90, 80, 0.35);
-
-    --panel-top: rgba(255, 253, 249, 0.96);
-    --panel-bot: rgba(255, 247, 240, 0.96);
-    --panel-line: rgba(160, 110, 90, 0.2);
-    --panel-shadow: 0 10px 24px rgba(150, 100, 90, 0.22), 0 2px 0 rgba(255, 255, 255, 0.9) inset;
-    --cap: #ffffff;
-    --cap-shadow: rgba(150, 100, 90, 0.45);
-
-    --tree-far: #cdb8d9;
-    --tree-near: #a98fbd;
-    --snow-rgb: 150, 160, 210;
-
-    --btn-top: #cf3d5d;
-    --btn-bot: #a42a49;
-    --btn-edge: #85203f;
-    --btn-glow: rgba(224, 80, 122, 0.5);
-    --ghost-line: rgba(143, 47, 85, 0.35);
-    --focus: #b62d57;
-
-    --chip-ready-bg: rgba(47, 155, 107, 0.14);
-    --chip-ready-ink: #1d6b49;
-    --chip-wait-ink: #6d5e7b;
-    --avatar-bg: linear-gradient(145deg, #e9b6cf, #c58cc3);
-    --digit: #ffd98a;
-    --digit-glow: rgba(255, 196, 90, 0.7);
-
-    --tabbar-bg: rgba(255, 249, 243, 0.97);
-  }
-}
-
-/* ---- variant B, dark: pine night, serif headings ---- */
-[data-variant='b'] {
   --font-display: 'Philosopher', Georgia, 'Times New Roman', serif;
   --font-body: 'Lora', Georgia, 'Times New Roman', serif;
   --h1: 2.1rem;
@@ -167,52 +60,6 @@
   --digit-glow: rgba(246, 200, 100, 0.7);
 
   --tabbar-bg: rgba(6, 32, 30, 0.96);
-}
-
-/* ---- variant B, light: mint-cream morning ---- */
-@media (prefers-color-scheme: light) {
-  [data-variant='b'] {
-    --sky-top: #f6f9ee;
-    --sky-mid: #e6f1e6;
-    --sky-bot: #d4e8e2;
-    --horizon: rgba(255, 235, 190, 0.45);
-    --star: rgba(120, 150, 110, 0.5);
-
-    --ink: #1f3a33;
-    --muted: #55736a;
-    --heading: #1f6b4f;
-    --glow-text: rgba(255, 255, 255, 0.9);
-
-    --b0: #d13d5c;
-    --b1: #d9a021;
-    --b2: #2d9a6c;
-    --b3: #3a92cf;
-    --wire: rgba(70, 90, 70, 0.35);
-
-    --panel-top: rgba(255, 255, 251, 0.97);
-    --panel-bot: rgba(247, 252, 246, 0.97);
-    --panel-line: rgba(60, 110, 90, 0.2);
-    --panel-shadow: 0 10px 24px rgba(50, 100, 80, 0.2), 0 2px 0 rgba(255, 255, 255, 0.9) inset;
-    --cap: #ffffff;
-    --cap-shadow: rgba(50, 100, 80, 0.45);
-
-    --tree-far: #bcd8cb;
-    --tree-near: #8dbba8;
-    --snow-rgb: 140, 170, 180;
-
-    --btn-top: #cc3b57;
-    --btn-bot: #a12a40;
-    --btn-edge: #7d1c30;
-    --btn-glow: rgba(217, 70, 97, 0.5);
-    --ghost-line: rgba(31, 107, 79, 0.4);
-    --focus: #1f6b4f;
-
-    --chip-ready-bg: rgba(45, 154, 108, 0.14);
-    --chip-ready-ink: #1b6544;
-    --chip-wait-ink: #55736a;
-    --avatar-bg: linear-gradient(145deg, #a7d9c1, #6fb59a);
-    --tabbar-bg: rgba(250, 254, 248, 0.97);
-  }
 }
 
 /* ======================= base ======================= */
@@ -572,9 +419,11 @@ input, textarea, select { font: inherit; font-size: 16px; }
 }
 
 /* ---- design kit (dev only) ---- */
-.p1-head { font-family: 'Marck Script', cursive; font-weight: 400; font-size: 2.2rem; line-height: 1.15; color: var(--heading); margin: 0 0 6px; }
-.p1-body { font-family: 'Nunito', sans-serif; margin: 0; }
-.p2-head { font-family: 'Philosopher', serif; font-weight: 700; font-size: 1.6rem; color: var(--heading); margin: 0 0 6px; }
-.p2-body { font-family: 'Lora', serif; margin: 0; }
-.p3-head { font-family: 'Underdog', cursive; font-weight: 400; font-size: 1.6rem; color: var(--heading); margin: 0 0 6px; }
-.p3-body { font-family: 'Golos Text', sans-serif; margin: 0; }
+.spec-head { font-size: 1.9rem; line-height: 1.2; color: var(--heading); margin: 0 0 6px; font-weight: 400; }
+.spec-sub { font-size: 1.15rem; line-height: 1.3; color: var(--heading); margin: 0 0 10px; font-weight: 400; }
+.spec-body { margin: 0; font-family: var(--font-body); }
+.f0 { font-family: 'Philosopher', serif; font-weight: 700; }
+.f1 { font-family: 'Lobster', cursive; }
+.f2 { font-family: 'Pacifico', cursive; }
+.f3 { font-family: 'Ruslan Display', cursive; }
+.f4 { font-family: 'Pangolin', cursive; }

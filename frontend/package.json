@@ -10,12 +10,12 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@fontsource/golos-text": "^5.3.0",
+    "@fontsource/lobster": "^5.3.0",
     "@fontsource/lora": "^5.3.0",
-    "@fontsource/marck-script": "^5.3.0",
-    "@fontsource/nunito": "^5.3.0",
+    "@fontsource/pacifico": "^5.3.0",
+    "@fontsource/pangolin": "^5.3.0",
     "@fontsource/philosopher": "^5.3.0",
-    "@fontsource/underdog": "^5.3.0",
+    "@fontsource/ruslan-display": "^5.3.0",
     "react": "18.3.1",
     "react-dom": "18.3.1"
   },
