@@ -28,3 +28,4 @@ frontend/dist/
 
 # local Claude Code settings (author/committer guard); never commit
 .claude/settings.local.json
+junit.xml

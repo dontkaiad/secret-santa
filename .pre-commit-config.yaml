@@ -1,0 +1,11 @@
+# Scans what you are about to commit for secrets.
+#   brew install gitleaks   (or any gitleaks >= 8.19 on PATH)
+#   pipx install pre-commit && pre-commit install
+repos:
+  - repo: local
+    hooks:
+      - id: gitleaks
+        name: gitleaks (staged changes)
+        entry: gitleaks git --pre-commit --staged --redact --verbose --config .gitleaks.toml
+        language: system
+        pass_filenames: false

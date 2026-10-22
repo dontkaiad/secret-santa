@@ -1,0 +1,199 @@
+# Deploying
+
+Nothing in this repository contains a real host, address, key or password. Everything
+below uses placeholders in `<angle brackets>`.
+
+## How a deploy works
+
+```
+push to main ──► workflow "Tests" (backend, frontend, image, secret scan)
+                      │ green, and only on main
+                      ▼
+              workflow "Deploy"  (one at a time)
+                      │  ssh, dedicated key, pinned host key:  "deploy <tested commit sha>"
+                      ▼
+   server: deploy/server-entry.sh      (the only thing this key can run)
+        - fetch, accept only a commit that is on origin/main and not older than the deployed one
+        - check out exactly that commit
+        └► deploy/remote-deploy.sh
+              - look at the health of container `santa` (before)
+              - keep the current image as secret-santa:previous (only if it is healthy)
+              - docker compose ... build santa
+              - docker compose ... up -d --force-recreate --no-deps santa
+              - wait for healthy (default 90 s), then probe /health once more (after)
+              - red build with the last log lines and the way back if it never gets healthy
+```
+
+* Only the `santa` container is rebuilt and recreated. Other containers, the shared
+  network, the database and the reverse proxy are never touched.
+* Migrations run when the container starts (`app/migrate.py`, before the app). A failed
+  migration stops the container loudly; it never serves on a broken schema.
+* `docker compose restart` does **not** re-read `env_file`. After editing `.env` run
+  `docker compose -f docker-compose.yml -f docker-compose.heylark.yml up -d --force-recreate santa`
+  (a deploy does this anyway).
+* The app runs **one** uvicorn worker on purpose: reminders and the mail-out live inside the
+  process. Do not raise the worker count.
+* **In production `PROFILES_LOCK_AT` is mandatory.** Without it cards never lock and the draw
+  can run at any moment (the app logs a warning at start). It is only optional for local use.
+
+## One-time setup
+
+### 1. Databases and roles (shared PostgreSQL)
+
+Run as a superuser, with passwords from a password manager (`<...>` = generate your own):
+
+```sql
+-- the app's own database and role
+CREATE ROLE santa LOGIN PASSWORD '<app password>';
+CREATE DATABASE santa OWNER santa;
+```
+
+For reading *who may play* from the shared auth database use a **read-only** role, not a
+shared admin user. The app only ever runs `SELECT` on `grants` and `people`:
+
+```sql
+CREATE ROLE santa_auth LOGIN PASSWORD '<read-only password>';
+GRANT CONNECT ON DATABASE <auth database> TO santa_auth;
+\c <auth database>
+GRANT USAGE ON SCHEMA public TO santa_auth;
+GRANT SELECT ON TABLE grants, people TO santa_auth;
+```
+
+Check it cannot write: `psql ... -U santa_auth -c "DELETE FROM grants"` must say *permission denied*.
+Add the players as grants with `app = <AUTH_APP_NAME>` (status `approved`); a participant *is* a grant.
+
+### 2. The checkout on the server, with a read-only GitHub key that lives only there
+
+```bash
+ssh-keygen -t ed25519 -N "" -C "secret-santa server, read-only" -f ~/.ssh/secret_santa_github
+cat ~/.ssh/secret_santa_github.pub          # GitHub: repo Settings > Deploy keys > Add (leave "write" OFF)
+
+ssh-keyscan -t ed25519 github.com >> ~/.ssh/known_hosts
+ssh-keygen -lf <(ssh-keyscan -t ed25519 github.com 2>/dev/null)   # compare with GitHub's published fingerprints
+
+GIT_SSH_COMMAND="ssh -i $HOME/.ssh/secret_santa_github -o IdentitiesOnly=yes" \
+  git clone git@github.com:<owner>/secret-santa.git ~/secret-santa
+cd ~/secret-santa
+git config core.sshCommand "ssh -i $HOME/.ssh/secret_santa_github -o IdentitiesOnly=yes"
+```
+
+(Any other directory works too: set `SANTA_DIR=<dir>` in the `command=` of step 3.)
+
+### 3. The CI key, allowed to do one thing only
+
+On your own machine create a key used for **this project only**:
+
+```bash
+ssh-keygen -t ed25519 -N "" -C "secret-santa CI deploy" -f santa_ci_deploy
+```
+
+On the server, add the **public** half to `~/.ssh/authorized_keys` as one line. `restrict`
+switches off forwarding, agent, X11 and tty; `command=` means the key can run
+`server-entry.sh` and nothing else (it accepts only `deploy <40-hex sha>`):
+
+```
+restrict,command="/home/<user>/secret-santa/deploy/server-entry.sh" ssh-ed25519 AAAA... secret-santa CI deploy
+```
+
+Test it from your machine: `ssh -i santa_ci_deploy <user>@<host> ls` must answer
+`refused: this key may only run 'deploy <40-hex commit sha>'`.
+
+### 4. `.env` on the server (never committed, never in Actions)
+
+```bash
+cd ~/secret-santa && install -m 600 /dev/null .env && $EDITOR .env
+```
+
+```
+DATABASE_URL=postgresql://santa:<app password>@<postgres host>:5432/santa
+AUTH_ADAPTER=heylark
+AUTH_DATABASE_URL=postgresql://santa_auth:<read-only password>@<postgres host>:5432/<auth database>
+AUTH_APP_NAME=<app name used in grants>
+SESSION_SECRET=<the same value the login service signs with>
+LOGIN_URL=https://login.<domain>/
+SITE_URL=https://santa.<domain>
+ADMIN_TG_IDS=<telegram id>,<telegram id>
+NOTIFY_BOT_TOKEN=<bot token of the notifying bot>
+EVENT_NAME=<shown in the page title>
+BUDGET=<text shown to every giver>
+PROFILES_LOCK_AT=<ISO 8601 with timezone, e.g. 2027-12-20T12:00:00+03:00>   # REQUIRED in production
+DRAW_AT=<planned draw time, for the countdown>
+GIFT_DEADLINE=<ISO 8601 with timezone>
+REMINDER_HOURS_BEFORE_LOCK=48
+# SANTA_PINNED_PAIRS=<giver:receiver,...>   # optional, see README
+```
+
+Participants must press `/start` in the notifying bot once, or they cannot be messaged
+(the admin page lists who was missed).
+
+### 5. Reverse proxy
+
+Add to the Caddyfile, then reload Caddy yourself (the deploy never touches it):
+
+```
+santa.<domain> {
+    reverse_proxy santa:8000
+}
+```
+
+The proxy reaches the app by container name inside `nexus-arcana_default`; the app
+publishes no port on the host.
+
+### 6. GitHub
+
+Repository **Settings > Secrets and variables > Actions**:
+
+| Kind | Name | Value |
+|---|---|---|
+| Secret | `SERVER_HOST` | server address |
+| Secret | `SERVER_USER` | the SSH user from step 3 |
+| Secret | `SSH_PRIVATE_KEY` | contents of `santa_ci_deploy` (the **private** file) |
+| Variable | `SERVER_KNOWN_HOSTS` | the server's host key line, e.g. output of `ssh-keyscan -t ed25519 <host>`; verify its fingerprint against `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub` run on the server |
+| Variable (optional) | `SERVER_PORT` | only if SSH is not on 22 |
+
+Then delete the local `santa_ci_deploy` files. The host key is pinned
+(`StrictHostKeyChecking=yes`); a changed server key makes the deploy fail instead of trusting it.
+
+### 7. First deploy
+
+Push to `main` and watch the *Tests* then *Deploy* workflows. Or run the same thing by hand on
+the server: `cd ~/secret-santa && bash deploy/remote-deploy.sh $(git rev-parse HEAD)`.
+
+## Rolling back
+
+Every deploy keeps two ways back, as images on the server:
+
+* `secret-santa:previous`: the last image that was **healthy** before this deploy;
+* `secret-santa:<12-char commit>`: the image built from each deployed commit.
+
+```bash
+cd ~/secret-santa
+docker images secret-santa                          # what is available
+
+# back to the previous image
+docker tag secret-santa:previous secret-santa:local
+docker compose -f docker-compose.yml -f docker-compose.heylark.yml up -d --force-recreate --no-deps --no-build santa
+
+# or to a specific commit
+docker tag secret-santa:<12-char commit> secret-santa:local   # then the same `up` line
+```
+
+Check with `docker inspect santa --format '{{.State.Health.Status}}'`.
+
+Things to know:
+
+* Migrations only move forward. Rolled-back code must work with the current schema; if a
+  future migration is not backward compatible, restore the database from a backup instead.
+* The deploy entry point refuses a commit older than the deployed one, so the next push to
+  `main` deploys the newest code again. To *stay* on the old behaviour, `git revert` the bad
+  commit on `main` and push (the clean way to roll forward).
+* A failed deploy prints the last 40 log lines of the container and these same commands.
+
+## Quick reference
+
+```bash
+docker logs --tail 100 santa
+docker compose -f docker-compose.yml -f docker-compose.heylark.yml ps
+docker compose -f docker-compose.yml -f docker-compose.heylark.yml up -d --force-recreate santa   # after editing .env
+docker exec santa python -m scripts.list_participants                                              # who is in, whose card is ready
+```

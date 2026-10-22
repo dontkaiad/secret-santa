@@ -1,0 +1,5 @@
+# Used by CI (whole history) and by the pre-commit hook (staged changes).
+title = "secret-santa gitleaks config"
+
+[extend]
+useDefault = true
