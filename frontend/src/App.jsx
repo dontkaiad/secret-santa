@@ -12,10 +12,13 @@ import MyCard from './screens/MyCard.jsx';
 import Giftee from './screens/Giftee.jsx';
 import Admin from './screens/Admin.jsx';
 import NoAccess from './screens/NoAccess.jsx';
+import ConfirmDialog from './components/ConfirmDialog.jsx';
 
 export default function App({ api = defaultApi, redirect = goToLogin }) {
   const [view, setView] = useState({ kind: 'loading' });
   const [tab, setTab] = useState('home');
+  const [dirty, setDirty] = useState(false);       // unsaved edits on the card screen
+  const [pendingTab, setPendingTab] = useState(null);
   useKeyboardOpen();
 
   const load = useCallback(async (silent = false) => {
@@ -55,6 +58,12 @@ export default function App({ api = defaultApi, redirect = goToLogin }) {
     document.title = state && state.event_name ? `${state.event_name} · ${TEXT.appName}` : TEXT.appName;
   }, [state]);
 
+  const selectTab = (id) => {
+    if (id === tab) return;
+    if (dirty) setPendingTab(id);
+    else setTab(id);
+  };
+
   let body;
   if (view.kind === 'ready') {
     const tabs = [
@@ -65,7 +74,7 @@ export default function App({ api = defaultApi, redirect = goToLogin }) {
     ];
     const screens = {
       home: <Home state={state} />,
-      card: <MyCard state={state} />,
+      card: <MyCard state={state} api={api} onDirtyChange={setDirty} />,
       giftee: <Giftee state={state} />,
       admin: <Admin state={state} />,
     };
@@ -75,7 +84,17 @@ export default function App({ api = defaultApi, redirect = goToLogin }) {
           <h1 className="display">{state.event_name || TEXT.appName}</h1>
         </header>
         <main className="content">{screens[tab]}</main>
-        <TabBar tabs={tabs} current={tab} onSelect={setTab} />
+        <TabBar tabs={tabs} current={tab} onSelect={selectTab} />
+        {pendingTab ? (
+          <ConfirmDialog
+            title={TEXT.card.leaveTitle}
+            text={TEXT.card.leaveText}
+            cancelLabel={TEXT.card.stay}
+            confirmLabel={TEXT.card.leave}
+            onCancel={() => setPendingTab(null)}
+            onConfirm={() => { setDirty(false); setTab(pendingTab); setPendingTab(null); }}
+          />
+        ) : null}
       </>
     );
   } else if (view.kind === 'noAccess') {

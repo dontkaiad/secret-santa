@@ -51,6 +51,7 @@ def own_card(row: Dict, locked: bool) -> Dict:
         **{f: row[f] for f in CARD_FIELDS},
         "ready": profile_complete(row),
         "locked": locked,
+        "limits": MAX_LENGTHS,   # the same numbers the PUT validation uses
         "updated_at": iso(row["updated_at"]),
     }
 

@@ -176,6 +176,20 @@ def test_me_is_created_on_first_visit_with_name_hint(world):
     assert world.scalar("SELECT count(*) FROM profiles") == 1
 
 
+def test_me_reports_the_same_limits_the_server_enforces(world):
+    from app.cards import CARD_FIELDS, MAX_LENGTHS
+    limits = world.get("/api/me", 1002).json()["limits"]
+    assert limits == MAX_LENGTHS and set(limits) == set(CARD_FIELDS)
+    for field, limit in MAX_LENGTHS.items():
+        ok = world.call("PUT", "/api/me", 1002, json={field: "я" * limit})
+        assert ok.status_code == 200, field
+        too_long = world.call("PUT", "/api/me", 1002, json={field: "я" * (limit + 1)})
+        assert too_long.status_code == 422 and too_long.json()["fields"] == [field], field
+    # phone and postcode are only length-limited, never format-checked
+    odd = world.call("PUT", "/api/me", 1002, json={"addr_phone": "+7 (999) abc-12", "addr_zip": "SW1A 1AA"})
+    assert odd.status_code == 200 and odd.json()["addr_zip"] == "SW1A 1AA"
+
+
 def test_put_me_updates_and_strips(world):
     r = world.call("PUT", "/api/me", 1002, json={"likes": "  чай  ", "addr_city": "Город"})
     assert r.status_code == 200 and r.json()["likes"] == "чай"
