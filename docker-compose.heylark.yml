@@ -1,0 +1,27 @@
+# Override for the heylark VPS. Use it ON TOP of the base file:
+#
+#   docker compose -f docker-compose.yml -f docker-compose.heylark.yml up -d --build
+#
+# It joins the shared network where the existing PostgreSQL and the Caddy reverse
+# proxy live, drops this project's own database, and publishes no port: Caddy
+# reaches the app by its container name inside that network.
+#
+# NOTE: `docker compose restart` does NOT re-read env_file. After changing .env run
+#   docker compose -f docker-compose.yml -f docker-compose.heylark.yml up -d --force-recreate
+services:
+  santa:
+    container_name: santa
+    restart: unless-stopped
+    env_file: .env      # DATABASE_URL (the shared server) and the rest come from here
+    networks:
+      - nexus-arcana_default
+    ports: !reset []
+    depends_on: !reset {}
+
+  db:
+    profiles: !override
+      - never-on-this-host
+
+networks:
+  nexus-arcana_default:
+    external: true

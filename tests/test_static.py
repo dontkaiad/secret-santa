@@ -23,6 +23,20 @@ def test_root_and_client_side_routes_get_the_shell(client):
         assert r.status_code == 200 and "shell" in r.text
 
 
+@pytest.mark.parametrize("name,expected", [
+    ("a.woff2", "font/woff2"), ("a.woff", "font/woff"), ("a.js", "text/javascript"),
+    ("a.css", "text/css"), ("a.svg", "image/svg+xml"),
+])
+def test_web_assets_get_the_right_content_type(tmp_path, name, expected):
+    (tmp_path / "index.html").write_text("<!doctype html>")
+    (tmp_path / "assets").mkdir()
+    (tmp_path / "assets" / name).write_bytes(b"x")
+    app = create_app(Settings(site_url=SITE, static_dir=str(tmp_path), notify_bot_token="x",
+                              profiles_lock_at=None), FakeAdapter(NAMES), lambda: None, Clock())
+    r = TestClient(app).get(f"/assets/{name}")
+    assert r.headers["content-type"].split(";")[0] == expected
+
+
 def test_assets_are_served_as_files(client):
     r = client.get("/assets/app.js")
     assert r.status_code == 200 and "console.log" in r.text

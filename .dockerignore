@@ -1,0 +1,30 @@
+# secrets and local state: never part of an image
+.env
+.env.*
+.claude
+.git
+.gitignore
+
+# build artefacts and caches
+**/node_modules
+frontend/dist
+**/__pycache__
+**/*.pyc
+.pytest_cache
+.venv
+venv
+
+# not needed to run
+tests
+docs
+*.md
+*.png
+*.jpg
+*.jpeg
+*.db
+*.db-*
+*.sqlite
+.github
+docker-compose*.yml
+Dockerfile
+.dockerignore

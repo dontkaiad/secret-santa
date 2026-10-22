@@ -1,12 +1,19 @@
 """Serving the built frontend (single-page app) from the same process."""
 from __future__ import annotations
 
+import mimetypes
 from pathlib import Path
 
 from fastapi import FastAPI
 from fastapi.responses import FileResponse
 
 from app.errors import ApiError
+
+# Slim container images have no system MIME table, and Python's own knows neither web
+# font type; with `nosniff` a font sent as text/plain may be refused. Say it explicitly.
+for _ext, _type in ((".woff2", "font/woff2"), (".woff", "font/woff"),
+                    (".js", "text/javascript"), (".css", "text/css"), (".svg", "image/svg+xml")):
+    mimetypes.add_type(_type, _ext)
 
 # default-src 'self' also forbids inline style attributes and scripts, so the
 # frontend must not use them (it does not: classes and CSS variables only), and
