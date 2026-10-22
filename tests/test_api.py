@@ -348,6 +348,27 @@ def test_admin_status_after_draw_has_only_counters(world):
         assert word not in text
 
 
+def test_admin_status_lists_who_can_be_picked_for_editing_and_the_limits(world):
+    from app.cards import MAX_LENGTHS
+    world.fill(1002)
+    body = world.get("/api/admin/status", ADMIN).json()
+    assert body["limits"] == MAX_LENGTHS
+    assert [p["name"] for p in body["participants"]] == ["Анна", "Борис", "Вера", "Глеб", "Дина"]
+    assert {p["id"]: p["ready"] for p in body["participants"]} == {1001: False, 1002: True, 1003: False, 1004: False, 1005: False}
+    assert all(set(p) == {"id", "name", "ready"} for p in body["participants"])
+    assert body["announced"] == 0
+    assert "секрет" not in world.get("/api/admin/status", ADMIN).text      # no card contents
+
+
+def test_admin_status_counts_announcements(make_world):
+    w = make_world(notify=True)
+    w.fill()
+    w.bot.always[1003] = "forbidden"
+    w.draw()
+    body = w.get("/api/admin/status", ADMIN).json()
+    assert body["announced"] == 4 and body["undelivered_count"] == 1
+
+
 def test_admin_status_undelivered_names_only_for_non_pair_kinds(world):
     with world.db.cursor() as cur:
         cur.executemany(

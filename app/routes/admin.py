@@ -11,7 +11,7 @@ from fastapi import APIRouter, BackgroundTasks, Depends, Request
 from pydantic import BaseModel, ConfigDict
 
 from app import audit
-from app.cards import NO_NAME, display_name, profile_complete, update_card
+from app.cards import MAX_LENGTHS, display_name, profile_complete, update_card
 from app.config import Settings
 from app.deps import current_admin, get_conn, get_now, get_settings
 from app.draw import (
@@ -72,6 +72,9 @@ def status(request: Request, _: int = Depends(current_admin),
         ({"name": names[r["tg_id"]], "kind": r["kind"], "status": r["status"]} for r in failed
          if r["kind"] in _NAMED_KINDS and r["tg_id"] in names),
         key=lambda x: (x["kind"], x["name"].casefold()))
+    announced = conn.execute(
+        "SELECT count(*) AS n FROM notify_log WHERE kind = %s AND status = 'sent'",
+        (DRAW_DONE,)).fetchone()["n"]
     sent = conn.execute(
         "SELECT count(*) FILTER (WHERE gift_status = 'sent') AS sent, count(*) AS total FROM draw"
     ).fetchone()
@@ -82,6 +85,13 @@ def status(request: Request, _: int = Depends(current_admin),
         "participants_total": len(roster),
         "participants_ready": len(roster) - len(incomplete),
         "incomplete": incomplete,
+        # For the write-only "correct a card" form: who can be picked (the id is only
+        # a path parameter for the PUT; the page never shows it) and the length limits.
+        "participants": sorted(
+            ({"id": p.tg_id, "name": names[p.tg_id], "ready": profile_complete(cards.get(p.tg_id))}
+             for p in roster), key=lambda x: x["name"].casefold()),
+        "limits": MAX_LENGTHS,
+        "announced": announced,
         "gifts_sent": sent["sent"],
         "gifts_total": sent["total"],
         "notifications_enabled": request.app.state.notifier is not None,

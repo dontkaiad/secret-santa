@@ -76,7 +76,7 @@ export default function App({ api = defaultApi, redirect = goToLogin }) {
       home: <Home state={state} />,
       card: <MyCard state={state} api={api} onDirtyChange={setDirty} />,
       giftee: <Giftee state={state} api={api} />,
-      admin: <Admin state={state} />,
+      admin: <Admin state={state} api={api} />,
     };
     body = (
       <>

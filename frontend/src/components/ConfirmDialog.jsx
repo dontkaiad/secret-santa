@@ -13,7 +13,7 @@ export default function ConfirmDialog({ title, text, confirmLabel, cancelLabel, 
     <div className="scrim" role="presentation">
       <div className="dialog panel" role="dialog" aria-modal="true" aria-labelledby="dialog-title">
         <h2 id="dialog-title" className="display section-title">{title}</h2>
-        <p>{text}</p>
+        <div className="dialog-text">{text}</div>
         <div className="actions">
           <button ref={cancelRef} type="button" className="btn" onClick={onCancel}>{cancelLabel}</button>
           <button type="button" className="btn ghost" onClick={onConfirm}>{confirmLabel}</button>
