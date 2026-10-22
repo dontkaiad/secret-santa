@@ -8,6 +8,8 @@ const demoUser = process.env.DEMO_USER;
 
 export default defineConfig({
   plugins: [react()],
+  // Fonts must stay real files: the CSP (default-src 'self') does not allow data: fonts.
+  build: { assetsInlineLimit: 0 },
   server: {
     proxy: {
       '/api': {

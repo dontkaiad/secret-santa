@@ -3,7 +3,9 @@ import { api as defaultApi, goToLogin } from './api.js';
 import { TEXT, explain } from './text.js';
 import { useKeyboardOpen } from './hooks/useKeyboardOpen.js';
 import Garland from './components/Garland.jsx';
+import Sky from './components/Sky.jsx';
 import Snow from './components/Snow.jsx';
+import Trees from './components/Trees.jsx';
 import TabBar from './components/TabBar.jsx';
 import Home from './screens/Home.jsx';
 import MyCard from './screens/MyCard.jsx';
@@ -16,11 +18,13 @@ export default function App({ api = defaultApi, redirect = goToLogin }) {
   const [tab, setTab] = useState('home');
   useKeyboardOpen();
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (silent = false) => {
     try {
       const state = await api.get('/api/state');
       setView({ kind: 'ready', state });
     } catch (error) {
+      // A quiet refresh that fails keeps what is on screen; only auth changes matter.
+      if (silent && error.status !== 401 && error.status !== 403) return;
       if (error.status === 401) {
         const sent = redirect(error.data && error.data.login_url);
         setView(sent ? { kind: 'redirecting' } : { kind: 'noLogin' });
@@ -34,6 +38,16 @@ export default function App({ api = defaultApi, redirect = goToLogin }) {
 
   useEffect(() => {
     load();
+  }, [load]);
+
+  // Coming back to the tab: take a fresh server time and state (the countdown
+  // runs from the server's clock, not the phone's).
+  useEffect(() => {
+    const onVisible = () => {
+      if (!document.hidden) load(true);
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => document.removeEventListener('visibilitychange', onVisible);
   }, [load]);
 
   const state = view.kind === 'ready' ? view.state : null;
@@ -73,7 +87,7 @@ export default function App({ api = defaultApi, redirect = goToLogin }) {
       <main className="content">
         <section className="panel center" role="alert">
           <p>{view.message}</p>
-          <button type="button" className="btn" onClick={load}>{TEXT.retry}</button>
+          <button type="button" className="btn" onClick={() => load()}>{TEXT.retry}</button>
         </section>
       </main>
     );
@@ -83,6 +97,8 @@ export default function App({ api = defaultApi, redirect = goToLogin }) {
 
   return (
     <div className="app">
+      <Sky />
+      <Trees />
       <Snow />
       <Garland />
       {body}

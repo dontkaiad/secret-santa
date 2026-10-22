@@ -23,11 +23,12 @@ describe('Snow', () => {
   it('is decorative: hidden from assistive tech and not clickable', () => {
     mockMotion(false);
     HTMLCanvasElement.prototype.getContext = vi.fn(() => ({
-      setTransform() {}, clearRect() {}, beginPath() {}, arc() {}, fill() {},
+      setTransform() {}, clearRect() {}, drawImage() {}, fillRect() {},
+      createRadialGradient: () => ({ addColorStop() {} }),
     }));
     const { container } = render(<Snow />);
-    const canvas = container.querySelector('canvas');
-    expect(canvas).not.toBeNull();
-    expect(canvas).toHaveAttribute('aria-hidden', 'true');
+    const canvases = container.querySelectorAll('canvas');
+    expect(canvases).toHaveLength(2);                // behind the content and in front of it
+    canvases.forEach((c) => expect(c).toHaveAttribute('aria-hidden', 'true'));
   });
 });
