@@ -19,8 +19,10 @@ def conn():
     c.execute("DROP SCHEMA public CASCADE")
     c.execute("CREATE SCHEMA public")
     c.commit()
-    yield c
-    c.close()
+    try:
+        yield c
+    finally:
+        c.close()
 
 
 def _add(conn, *ids):
@@ -73,3 +75,26 @@ def test_draw_gift_status_constrained(conn):
             "INSERT INTO draw (giver_tg_id, receiver_tg_id, gift_status) "
             "VALUES (1001, 1002, 'lost')"
         )
+
+
+def test_draw_does_not_require_profiles(conn):
+    db.migrate(conn)
+    conn.execute("INSERT INTO draw (giver_tg_id, receiver_tg_id) VALUES (1001, 1002)")
+    conn.commit()
+    assert conn.execute("SELECT count(*) AS n FROM draw").fetchone()["n"] == 1
+
+
+def test_admin_audit_action_constrained(conn):
+    db.migrate(conn)
+    conn.execute("INSERT INTO admin_audit (admin_tg_id, action) VALUES (1001, 'reset')")
+    with pytest.raises(psycopg.errors.CheckViolation):
+        conn.execute("INSERT INTO admin_audit (admin_tg_id, action) VALUES (1001, 'peek')")
+
+
+def test_notify_log_dedup_index_exists(conn):
+    db.migrate(conn)
+    row = conn.execute(
+        "SELECT 1 FROM pg_indexes WHERE tablename = 'notify_log' "
+        "AND indexname = 'notify_log_kind_tg_id_idx'"
+    ).fetchone()
+    assert row is not None
