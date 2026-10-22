@@ -1,0 +1,151 @@
+"""Endpoints for participants. Every response is about the caller only."""
+from __future__ import annotations
+
+from datetime import datetime, timezone
+from typing import Dict, Optional
+
+import psycopg
+from fastapi import APIRouter, Depends, Request
+from pydantic import BaseModel, ConfigDict, Field
+
+from app.cards import (
+    ADDRESS_FIELDS, CARD_FIELDS, MAX_LENGTHS, display_name, ensure_card, profile_complete,
+    update_card,
+)
+from app.config import Settings
+from app.deps import current_user, get_conn, get_now, get_settings
+from app.errors import ApiError
+from app.phases import DRAWN, current_phase, profiles_locked
+
+router = APIRouter(prefix="/api")
+
+
+def iso(moment: Optional[datetime]) -> Optional[str]:
+    return moment.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ") if moment else None
+
+
+def draw_done(conn: psycopg.Connection) -> bool:
+    return conn.execute("SELECT draw_done FROM settings WHERE id = 1").fetchone()["draw_done"]
+
+
+class CardPatch(BaseModel):
+    """Any subset of the card fields. Unknown fields are rejected."""
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    name: Optional[str] = Field(None, max_length=MAX_LENGTHS["name"])
+    likes: Optional[str] = Field(None, max_length=MAX_LENGTHS["likes"])
+    dislikes: Optional[str] = Field(None, max_length=MAX_LENGTHS["dislikes"])
+    addr_fio: Optional[str] = Field(None, max_length=MAX_LENGTHS["addr_fio"])
+    addr_country: Optional[str] = Field(None, max_length=MAX_LENGTHS["addr_country"])
+    addr_city: Optional[str] = Field(None, max_length=MAX_LENGTHS["addr_city"])
+    addr_zip: Optional[str] = Field(None, max_length=MAX_LENGTHS["addr_zip"])
+    addr_line: Optional[str] = Field(None, max_length=MAX_LENGTHS["addr_line"])
+    addr_phone: Optional[str] = Field(None, max_length=MAX_LENGTHS["addr_phone"])
+
+    def changes(self) -> Dict[str, str]:
+        return {f: getattr(self, f) for f in CARD_FIELDS if getattr(self, f) is not None}
+
+
+def own_card(row: Dict, locked: bool) -> Dict:
+    return {
+        **{f: row[f] for f in CARD_FIELDS},
+        "ready": profile_complete(row),
+        "locked": locked,
+        "updated_at": iso(row["updated_at"]),
+    }
+
+
+@router.get("/state")
+def state(request: Request, tg_id: int = Depends(current_user),
+          settings: Settings = Depends(get_settings), now: datetime = Depends(get_now),
+          conn: psycopg.Connection = Depends(get_conn)):
+    done = draw_done(conn)
+    roster = request.app.state.adapter.list_participants()
+    cards = {r["tg_id"]: r for r in conn.execute(
+        "SELECT * FROM profiles WHERE tg_id = ANY(%s)", ([p.tg_id for p in roster],))}
+    people = sorted(
+        ({"name": display_name(cards.get(p.tg_id), p.name),
+          "ready": profile_complete(cards.get(p.tg_id)),
+          "is_me": p.tg_id == tg_id} for p in roster),
+        key=lambda x: x["name"].casefold(),
+    )
+    return {
+        "now": iso(now),
+        "phase": current_phase(now, settings.profiles_lock_at, done),
+        "profiles_locked": profiles_locked(now, settings.profiles_lock_at),
+        "lock_at": iso(settings.profiles_lock_at),
+        "draw_at": iso(settings.draw_at),
+        "gift_deadline": iso(settings.gift_deadline),
+        "event_name": settings.event_name,
+        "budget": settings.budget,
+        "is_admin": tg_id in settings.admin_tg_ids,
+        "participants": people,
+    }
+
+
+@router.get("/me")
+def get_me(request: Request, tg_id: int = Depends(current_user),
+           settings: Settings = Depends(get_settings), now: datetime = Depends(get_now),
+           conn: psycopg.Connection = Depends(get_conn)):
+    hint = request.app.state.adapter.get_display_name(tg_id)
+    row = ensure_card(conn, tg_id, hint)
+    return own_card(row, profiles_locked(now, settings.profiles_lock_at))
+
+
+@router.put("/me")
+def put_me(body: CardPatch, tg_id: int = Depends(current_user),
+           settings: Settings = Depends(get_settings), now: datetime = Depends(get_now),
+           conn: psycopg.Connection = Depends(get_conn)):
+    if profiles_locked(now, settings.profiles_lock_at):
+        raise ApiError(423, "profiles_locked")
+    update_card(conn, tg_id, body.changes(), now)
+    row = conn.execute("SELECT * FROM profiles WHERE tg_id = %s", (tg_id,)).fetchone()
+    return own_card(row, False)
+
+
+@router.get("/giftee")
+def giftee(request: Request, tg_id: int = Depends(current_user),
+           settings: Settings = Depends(get_settings), now: datetime = Depends(get_now),
+           conn: psycopg.Connection = Depends(get_conn)):
+    """The caller's own giftee. The only thing that decides who is returned is
+    the session; there is no id or query parameter to vary."""
+    done = draw_done(conn)
+    if current_phase(now, settings.profiles_lock_at, done) != DRAWN:
+        return {"drawn": False}
+    pair = conn.execute(
+        "SELECT receiver_tg_id, gift_status, sent_at FROM draw WHERE giver_tg_id = %s", (tg_id,)
+    ).fetchone()
+    if pair is None:
+        return {"drawn": True, "assigned": False}
+    card = conn.execute("SELECT * FROM profiles WHERE tg_id = %s",
+                        (pair["receiver_tg_id"],)).fetchone()
+    adapter_name = request.app.state.adapter.get_display_name(pair["receiver_tg_id"])
+    return {
+        "drawn": True,
+        "assigned": True,
+        "name": display_name(card, adapter_name),
+        "likes": (card or {}).get("likes", ""),
+        "dislikes": (card or {}).get("dislikes", ""),
+        "address": {f[len("addr_"):]: (card or {}).get(f, "") for f in ADDRESS_FIELDS},
+        "budget": settings.budget,
+        "gift_deadline": iso(settings.gift_deadline),
+        "gift_status": pair["gift_status"],
+        "sent_at": iso(pair["sent_at"]),
+    }
+
+
+@router.post("/giftee/sent")
+def mark_sent(body: dict, tg_id: int = Depends(current_user),
+              settings: Settings = Depends(get_settings), now: datetime = Depends(get_now),
+              conn: psycopg.Connection = Depends(get_conn)):
+    if not draw_done(conn):
+        raise ApiError(409, "not_drawn")
+    with conn.transaction():
+        conn.execute(
+            "UPDATE draw SET gift_status = 'sent', sent_at = %s "
+            "WHERE giver_tg_id = %s AND gift_status = 'pending'", (now, tg_id))
+        pair = conn.execute(
+            "SELECT gift_status, sent_at FROM draw WHERE giver_tg_id = %s", (tg_id,)).fetchone()
+    if pair is None:
+        raise ApiError(404, "not_assigned")
+    return {"gift_status": pair["gift_status"], "sent_at": iso(pair["sent_at"])}

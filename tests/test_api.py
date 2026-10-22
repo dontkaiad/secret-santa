@@ -1,0 +1,637 @@
+import json
+import logging
+import os
+import re
+from datetime import datetime, timedelta, timezone
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app import audit, db
+from app.auth.base import Participant
+from app.config import Settings
+from app.main import create_app
+
+DSN = os.environ.get("TEST_DATABASE_URL", "")
+SITE = "https://santa.example.test"
+NAMES = {1001: "Анна", 1002: "Борис", 1003: "Вера", 1004: "Глеб", 1005: "Дина"}
+ADMIN = 1001
+OUTSIDER = 9999
+T0 = datetime(2026, 12, 1, 10, 0, tzinfo=timezone.utc)
+LOCK = datetime(2026, 12, 1, 12, 0, tzinfo=timezone.utc)
+AFTER_LOCK = LOCK + timedelta(hours=1)
+
+
+class FakeAdapter:
+    def __init__(self, names):
+        self.names = names
+
+    def get_tg_id(self, request):
+        raw = request.headers.get("x-user-id")
+        return int(raw) if raw else None
+
+    def has_access(self, tg_id):
+        return tg_id in self.names
+
+    def get_display_name(self, tg_id):
+        return self.names.get(tg_id)
+
+    def list_participants(self):
+        return [Participant(i, n) for i, n in self.names.items()]
+
+
+class Clock:
+    def __init__(self):
+        self.now = T0
+
+    def __call__(self):
+        return self.now
+
+
+class World:
+    def __init__(self, **overrides):
+        self.clock = Clock()
+        values = dict(
+            database_url=DSN, admin_tg_ids=[ADMIN], site_url=SITE, event_name="Тест",
+            budget="1000", profiles_lock_at=LOCK, draw_at=LOCK + timedelta(days=1),
+            gift_deadline=LOCK + timedelta(days=10),
+        )
+        values.update(overrides)
+        self.settings = Settings(**values)
+        self.app = create_app(self.settings, FakeAdapter(NAMES), lambda: db.connect(DSN), self.clock)
+        self.client = TestClient(self.app, base_url=SITE)
+        self.db = db.connect(DSN)
+
+    def close(self):
+        self.db.close()
+        self.client.close()
+
+    def call(self, method, path, user=None, json=None, origin=SITE, headers=None, **kw):
+        h = dict(headers or {})
+        if user is not None:
+            h["x-user-id"] = str(user)
+        if origin is not None:
+            h["origin"] = origin
+        if json is None and method in ("POST", "PUT"):
+            json = {}
+        return self.client.request(method, path, headers=h, json=json, **kw)
+
+    def get(self, path, user=None, **kw):
+        return self.call("GET", path, user, **kw)
+
+    def fill(self, *ids):
+        for i in ids or NAMES:
+            r = self.call("PUT", "/api/me", i, json={
+                "likes": f"секрет-{i}", "addr_fio": f"фио-{i}", "addr_country": "Страна",
+                "addr_city": "Город", "addr_zip": "000", "addr_line": f"улица-{i}",
+                "addr_phone": "+0"})
+            assert r.status_code == 200, r.text
+
+    def draw(self, force=False):
+        self.clock.now = AFTER_LOCK
+        r = self.call("POST", "/api/admin/draw", ADMIN, json={"force": force})
+        assert r.status_code == 200, r.text
+        return r
+
+    def pairs(self):
+        self.db.rollback()
+        return {r["giver_tg_id"]: r["receiver_tg_id"]
+                for r in self.db.execute("SELECT giver_tg_id, receiver_tg_id FROM draw")}
+
+    def scalar(self, query):
+        self.db.rollback()
+        return list(self.db.execute(query).fetchone().values())[0]
+
+
+@pytest.fixture()
+def make_world():
+    if not DSN:
+        pytest.skip("TEST_DATABASE_URL is not set")
+    worlds = []
+
+    def factory(**overrides):
+        c = db.connect(DSN)
+        try:
+            c.execute("DROP SCHEMA public CASCADE")
+            c.execute("CREATE SCHEMA public")
+            c.commit()
+            db.migrate(c)
+        finally:
+            c.close()
+        w = World(**overrides)
+        worlds.append(w)
+        return w
+
+    yield factory
+    for w in worlds:
+        w.close()
+
+
+@pytest.fixture()
+def world(make_world):
+    return make_world()
+
+
+# --- auth matrix: every endpoint ------------------------------------------
+
+ENDPOINTS = [
+    ("GET", "/api/state", False),
+    ("GET", "/api/me", False),
+    ("PUT", "/api/me", False),
+    ("GET", "/api/giftee", False),
+    ("POST", "/api/giftee/sent", False),
+    ("GET", "/api/admin/status", True),
+    ("POST", "/api/admin/draw", True),
+    ("POST", "/api/admin/reset", True),
+    ("PUT", "/api/admin/profiles/1002", True),
+]
+IDS = [f"{m} {p}" for m, p, _ in ENDPOINTS]
+
+
+@pytest.mark.parametrize("method,path,admin_only", ENDPOINTS, ids=IDS)
+def test_no_session_is_401(world, method, path, admin_only):
+    r = world.call(method, path, user=None)
+    assert r.status_code == 401
+    assert r.json()["error"] == "unauthorized"
+
+
+@pytest.mark.parametrize("method,path,admin_only", ENDPOINTS, ids=IDS)
+def test_no_grant_is_403(world, method, path, admin_only):
+    r = world.call(method, path, user=OUTSIDER)
+    assert r.status_code == 403
+    assert r.json() == {"error": "no_access"}
+
+
+@pytest.mark.parametrize("method,path,admin_only", [e for e in ENDPOINTS if e[2]],
+                         ids=[f"{m} {p}" for m, p, a in ENDPOINTS if a])
+def test_non_admin_on_admin_route_is_403(world, method, path, admin_only):
+    r = world.call(method, path, user=1002, json={"confirm": True, "likes": "x"})
+    assert r.status_code == 403
+    assert r.json() == {"error": "not_admin"}
+
+
+def test_no_grant_cannot_use_admin_routes_even_if_listed_as_admin(make_world):
+    w = make_world(admin_tg_ids=[OUTSIDER])
+    assert w.get("/api/admin/status", OUTSIDER).status_code == 403
+
+
+# --- cross-site protection, content type, caching --------------------------
+
+UNSAFE = [(m, p) for m, p, _ in ENDPOINTS if m != "GET"]
+
+
+@pytest.mark.parametrize("method,path", UNSAFE)
+@pytest.mark.parametrize("origin", ["https://evil.example.test", "https://santa.example.test.evil.test",
+                                    "http://santa.example.test", "null", None])
+def test_foreign_or_missing_origin_rejected(world, method, path, origin):
+    r = world.call(method, path, ADMIN, json={"confirm": True, "likes": "x", "force": True},
+                   origin=origin)
+    assert r.status_code == 403
+    assert r.json() == {"error": "bad_origin"}
+    assert world.scalar("SELECT count(*) FROM draw") == 0
+    assert world.scalar("SELECT count(*) FROM profiles") == 0
+
+
+def test_own_origin_accepted_with_trailing_slash_and_case(world):
+    for origin in (SITE + "/", SITE.upper()):
+        assert world.call("PUT", "/api/me", 1002, json={"likes": "a"}, origin=origin).status_code == 200
+
+
+@pytest.mark.parametrize("content_type,data", [
+    ("text/plain", '{"likes": "x"}'),
+    ("application/x-www-form-urlencoded", "likes=x"),
+    ("multipart/form-data; boundary=x", "--x--"),
+])
+def test_non_json_content_type_rejected(world, content_type, data):
+    r = world.client.put("/api/me", content=data,
+                         headers={"origin": SITE, "x-user-id": "1002", "content-type": content_type})
+    assert r.status_code == 415
+    assert r.json() == {"error": "unsupported_media_type"}
+
+
+def test_get_is_not_origin_checked(world):
+    assert world.get("/api/state", 1002, origin="https://evil.example.test").status_code == 200
+
+
+def test_site_url_unset_fails_closed(make_world):
+    w = make_world(site_url="")
+    assert w.call("PUT", "/api/me", 1002, json={"likes": "a"}).json() == {"error": "origin_not_configured"}
+
+
+def test_site_url_unset_is_allowed_for_dev_auth(make_world):
+    w = make_world(site_url="", allow_dev_auth=True)
+    assert w.call("PUT", "/api/me", 1002, json={"likes": "a"}, origin=None).status_code == 200
+
+
+@pytest.mark.parametrize("method,path,admin_only", ENDPOINTS, ids=IDS)
+def test_api_responses_are_no_store(world, method, path, admin_only):
+    for user in (None, OUTSIDER, 1002, ADMIN):
+        r = world.call(method, path, user)
+        assert r.headers["cache-control"] == "no-store", (user, r.status_code)
+
+
+def test_error_responses_are_no_store(world):
+    r = world.call("PUT", "/api/me", 1002, origin="https://evil.example.test")
+    assert r.headers["cache-control"] == "no-store"
+    assert world.client.get("/api/nope").headers["cache-control"] == "no-store"
+
+
+# --- startup ---------------------------------------------------------------
+
+def test_startup_warns_when_lock_not_set(caplog):
+    with caplog.at_level(logging.WARNING, logger="secret_santa"):
+        create_app(Settings(site_url=SITE), FakeAdapter(NAMES), lambda: None, Clock())
+    assert "PROFILES_LOCK_AT" in caplog.text
+
+
+def test_startup_quiet_when_configured(caplog):
+    with caplog.at_level(logging.WARNING, logger="secret_santa"):
+        create_app(Settings(site_url=SITE, profiles_lock_at=LOCK), FakeAdapter(NAMES),
+                   lambda: None, Clock())
+    assert caplog.text == ""
+
+
+# --- /api/state --------------------------------------------------------------
+
+def test_state_shape_and_no_card_contents(world):
+    world.fill()
+    r = world.get("/api/state", 1002)
+    assert r.status_code == 200
+    body = r.json()
+    assert set(body) == {"now", "phase", "profiles_locked", "lock_at", "draw_at", "gift_deadline",
+                         "event_name", "budget", "is_admin", "participants"}
+    assert body["now"] == "2026-12-01T10:00:00Z" and body["lock_at"] == "2026-12-01T12:00:00Z"
+    assert body["phase"] == "collecting" and body["is_admin"] is False
+    assert all(set(p) == {"name", "ready", "is_me"} for p in body["participants"])
+    assert [p["name"] for p in body["participants"]] == sorted(NAMES.values(), key=str.casefold)
+    assert [p["name"] for p in body["participants"] if p["is_me"]] == ["Борис"]
+    assert all(p["ready"] for p in body["participants"])
+    for marker in ("секрет-", "улица-", "фио-"):
+        assert marker not in r.text
+
+
+def test_state_ready_flag_and_admin_flag(world):
+    world.fill(1002)
+    body = world.get("/api/state", ADMIN).json()
+    assert body["is_admin"] is True
+    ready = {p["name"]: p["ready"] for p in body["participants"]}
+    assert ready["Борис"] is True and ready["Вера"] is False
+
+
+def test_state_phases(world):
+    assert world.get("/api/state", 1002).json()["phase"] == "collecting"
+    world.clock.now = AFTER_LOCK
+    body = world.get("/api/state", 1002).json()
+    assert body["phase"] == "locked" and body["profiles_locked"] is True
+
+
+# --- /api/me ------------------------------------------------------------------
+
+def test_me_is_created_on_first_visit_with_name_hint(world):
+    r = world.get("/api/me", 1003)
+    body = r.json()
+    assert body["name"] == "Вера" and body["ready"] is False and body["locked"] is False
+    assert world.scalar("SELECT count(*) FROM profiles") == 1
+
+
+def test_put_me_updates_and_strips(world):
+    r = world.call("PUT", "/api/me", 1002, json={"likes": "  чай  ", "addr_city": "Город"})
+    assert r.status_code == 200 and r.json()["likes"] == "чай"
+    assert world.get("/api/me", 1002).json()["addr_city"] == "Город"
+
+
+def test_put_me_partial_keeps_other_fields(world):
+    world.call("PUT", "/api/me", 1002, json={"likes": "чай", "dislikes": "кофе"})
+    world.call("PUT", "/api/me", 1002, json={"likes": "какао"})
+    body = world.get("/api/me", 1002).json()
+    assert body["likes"] == "какао" and body["dislikes"] == "кофе"
+
+
+def test_put_me_only_touches_own_card(world):
+    world.fill(1003)
+    world.call("PUT", "/api/me", 1002, json={"likes": "чай", "tg_id": 1003})
+    assert "секрет-1003" in world.get("/api/me", 1003).json()["likes"]
+
+
+def test_put_me_rejects_unknown_fields_and_long_values_without_echo(world):
+    r = world.call("PUT", "/api/me", 1002, json={"tg_id": 1003})
+    assert r.status_code == 422 and r.json()["error"] == "invalid_request"
+    r = world.call("PUT", "/api/me", 1002, json={"likes": "ы" * 5000})
+    assert r.status_code == 422 and r.json() == {"error": "invalid_request", "fields": ["likes"]}
+    assert "ыыы" not in r.text
+
+
+def test_put_me_locked_is_423_and_changes_nothing(world):
+    world.call("PUT", "/api/me", 1002, json={"likes": "до замка"})
+    world.clock.now = AFTER_LOCK
+    r = world.call("PUT", "/api/me", 1002, json={"likes": "после замка"})
+    assert r.status_code == 423 and r.json() == {"error": "profiles_locked"}
+    body = world.get("/api/me", 1002).json()
+    assert body["likes"] == "до замка" and body["locked"] is True
+
+
+def test_put_me_locked_after_draw_too(world):
+    world.fill()
+    world.draw()
+    assert world.call("PUT", "/api/me", 1002, json={"likes": "x"}).status_code == 423
+
+
+def test_put_me_without_lock_setting_is_always_editable(make_world):
+    w = make_world(profiles_lock_at=None)
+    w.fill()
+    w.clock.now = AFTER_LOCK
+    w.draw()
+    assert w.call("PUT", "/api/me", 1002, json={"likes": "новое"}).status_code == 200
+
+
+# --- /api/giftee -------------------------------------------------------------
+
+def test_giftee_before_draw_is_too_early(world):
+    assert world.get("/api/giftee", 1002).json() == {"drawn": False}
+
+
+def test_giftee_is_only_the_callers_own(world):
+    world.fill()
+    world.draw()
+    pairs = world.pairs()
+    for me in NAMES:
+        r = world.get("/api/giftee", me)
+        body = r.json()
+        target = pairs[me]
+        assert body["assigned"] is True and body["name"] == NAMES[target]
+        assert f"секрет-{target}" in body["likes"] and f"улица-{target}" == body["address"]["line"]
+        assert set(body["address"]) == {"fio", "country", "city", "zip", "line", "phone"}
+        for other in NAMES:
+            if other != target:
+                assert f"-{other}" not in r.text, (me, other)
+        assert body["budget"] == "1000" and body["gift_deadline"] == "2026-12-11T12:00:00Z"
+
+
+def test_giftee_cannot_be_steered_by_parameters(world):
+    world.fill()
+    world.draw()
+    plain = world.get("/api/giftee", 1002).json()
+    for victim in (1001, 1003, 1004, 1005):
+        for key in ("tg_id", "id", "user", "user_id", "giver", "receiver", "giftee"):
+            r = world.get("/api/giftee", 1002, params={key: victim},
+                          headers={"x-tg-id": str(victim), "x-forwarded-user": str(victim)})
+            assert r.json() == plain
+    # and nothing exists at path-style variants
+    for path in ("/api/giftee/1003", "/api/giftee/1003/", "/api/cards/1003", "/api/profiles/1003",
+                 "/api/users/1003", "/api/participants/1003", "/api/me/1003"):
+        for method in ("GET", "PUT", "POST"):
+            assert world.call(method, path, 1002).status_code in (404, 405)
+
+
+def test_only_one_route_has_a_path_parameter_and_it_is_write_only(world):
+    with_params = [(r.path, set(r.methods)) for r in world.app.routes if "{" in r.path]
+    assert with_params == [("/api/admin/profiles/{tg_id}", {"PUT"})]
+
+
+def test_get_routes_are_an_explicit_allowlist(world):
+    gets = {r.path for r in world.app.routes if "GET" in getattr(r, "methods", ())}
+    assert gets == {"/health", "/api/state", "/api/me", "/api/giftee", "/api/admin/status"}
+
+
+def test_giftee_without_assignment(world):
+    world.fill()
+    world.draw()
+    world.db.execute("DELETE FROM draw WHERE giver_tg_id = 1003")
+    world.db.commit()
+    assert world.get("/api/giftee", 1003).json() == {"drawn": True, "assigned": False}
+
+
+def test_sent_before_draw_is_409(world):
+    assert world.call("POST", "/api/giftee/sent", 1002).status_code == 409
+
+
+def test_sent_marks_only_the_callers_row_and_is_idempotent(world):
+    world.fill()
+    world.draw()
+    r1 = world.call("POST", "/api/giftee/sent", 1002)
+    assert r1.status_code == 200 and r1.json()["gift_status"] == "sent"
+    world.clock.now = AFTER_LOCK + timedelta(hours=5)
+    r2 = world.call("POST", "/api/giftee/sent", 1002)
+    assert r2.json() == r1.json()                     # sent_at is not overwritten
+    assert world.scalar("SELECT count(*) FROM draw WHERE gift_status = 'sent'") == 1
+    assert world.get("/api/giftee", 1002).json()["gift_status"] == "sent"
+
+
+# --- admin: status -----------------------------------------------------------
+
+def test_admin_status_counters_and_incomplete_names(world):
+    world.fill(1001, 1002, 1003)
+    body = world.get("/api/admin/status", ADMIN).json()
+    assert body["participants_total"] == 5 and body["participants_ready"] == 3
+    assert body["incomplete"] == ["Глеб", "Дина"]
+    assert body["draw_done"] is False and body["can_run_draw"] is False
+    assert body["undelivered"] == []
+
+
+def test_admin_status_after_draw_has_only_counters(world):
+    world.fill()
+    world.draw()
+    world.call("POST", "/api/giftee/sent", 1002)
+    r = world.get("/api/admin/status", ADMIN)
+    body = r.json()
+    assert body["phase"] == "drawn" and body["draw_done"] is True and body["can_run_draw"] is False
+    assert body["gifts_sent"] == 1 and body["gifts_total"] == 5
+    text = r.text.lower()
+    for word in ("giver", "receiver", "pair", "pinned"):
+        assert word not in text
+
+
+def test_admin_status_undelivered_names_only_for_non_pair_kinds(world):
+    with world.db.cursor() as cur:
+        cur.executemany(
+            "INSERT INTO notify_log (tg_id, kind, ok, error) VALUES (%s, %s, %s, %s)",
+            [(1003, "fill_reminder", False, "403"), (1004, "draw_done", False, "403"),
+             (1005, "gift_sent", False, "403"), (1002, "draw_done", False, "403"),
+             (1002, "draw_done", True, "")])
+    world.db.commit()
+    body = world.get("/api/admin/status", ADMIN).json()
+    assert body["undelivered"] == [{"name": "Глеб", "kind": "draw_done"},
+                                   {"name": "Вера", "kind": "fill_reminder"}]
+    assert body["undelivered_gift_sent"] == 1
+    assert "Дина" not in json.dumps(body["undelivered"], ensure_ascii=False)
+
+
+# --- admin: draw / reset -----------------------------------------------------
+
+def test_draw_response_has_no_pairs(world):
+    world.fill()
+    world.clock.now = AFTER_LOCK
+    r = world.call("POST", "/api/admin/draw", ADMIN, json={})
+    assert r.status_code == 200 and r.json() == {"ok": True, "participants": 5, "forced": False}
+    assert len(world.pairs()) == 5
+
+
+def test_draw_twice_is_409(world):
+    world.fill()
+    world.draw()
+    r = world.call("POST", "/api/admin/draw", ADMIN, json={})
+    assert r.status_code == 409 and r.json()["error"] == "already_done"
+
+
+def test_draw_before_lock_is_409_even_for_admin(world):
+    world.fill()
+    r = world.call("POST", "/api/admin/draw", ADMIN, json={"force": True})
+    assert r.status_code == 409 and r.json()["error"] == "too_early"
+    assert world.scalar("SELECT count(*) FROM draw") == 0
+
+
+def test_draw_incomplete_lists_names_and_force_overrides(world):
+    world.fill(1001, 1002, 1003)
+    world.clock.now = AFTER_LOCK
+    r = world.call("POST", "/api/admin/draw", ADMIN, json={})
+    body = r.json()
+    assert r.status_code == 409 and body["error"] == "incomplete_cards"
+    assert body["incomplete"] == ["Глеб", "Дина"] and body["incomplete_count"] == 2
+    assert world.scalar("SELECT count(*) FROM draw") == 0
+    forced = world.call("POST", "/api/admin/draw", ADMIN, json={"force": True})
+    assert forced.status_code == 200 and forced.json()["forced"] is True
+    row = world.db.execute("SELECT action, detail FROM admin_audit").fetchone()
+    assert row == {"action": "draw_force", "detail": "incomplete=2"}
+
+
+def test_draw_rejects_unknown_body_fields(world):
+    assert world.call("POST", "/api/admin/draw", ADMIN, json={"pairs": []}).status_code == 422
+
+
+def test_invalid_pinned_error_has_no_ids(make_world):
+    w = make_world(pinned_pairs=[(1001, 4242)])
+    w.fill()
+    w.clock.now = AFTER_LOCK
+    r = w.call("POST", "/api/admin/draw", ADMIN, json={})
+    assert r.status_code == 422 and r.json()["error"] == "invalid_pinned"
+    assert "4242" not in r.text and "1001" not in r.text
+
+
+def test_pinned_pair_is_honoured_but_never_shown(make_world):
+    w = make_world(pinned_pairs=[(1002, 1001)])
+    w.fill()
+    r = w.draw()
+    assert w.pairs()[1002] == 1001
+    assert r.json() == {"ok": True, "participants": 5, "forced": False}
+    for path in ("/api/admin/status", "/api/state"):
+        assert "pinned" not in w.get(path, ADMIN).text.lower()
+
+
+def test_reset_needs_confirm_and_a_finished_draw(world):
+    world.fill()
+    world.clock.now = AFTER_LOCK
+    assert world.call("POST", "/api/admin/reset", ADMIN, json={"confirm": True}).status_code == 409
+    world.draw()
+    assert world.call("POST", "/api/admin/reset", ADMIN, json={}).status_code == 400
+    assert world.scalar("SELECT count(*) FROM draw") == 5
+    assert world.call("POST", "/api/admin/reset", ADMIN, json={"confirm": True}).json() == {"ok": True}
+    assert world.scalar("SELECT count(*) FROM draw") == 0
+    assert world.scalar("SELECT draw_done FROM settings") is False
+    world.draw()                                      # can be drawn again
+
+
+# --- admin: editing someone's card --------------------------------------------
+
+def test_admin_edit_returns_only_changed_field_names(world):
+    world.fill(1002)
+    r = world.call("PUT", "/api/admin/profiles/1002", ADMIN,
+                   json={"confirm": True, "addr_city": "Новый город", "likes": "секрет-1002",
+                         "dislikes": "лакрица"})
+    assert r.status_code == 200
+    assert r.json() == {"updated_fields": ["dislikes", "addr_city"]}
+    assert "Новый город" not in r.text and "лакрица" not in r.text
+    assert world.get("/api/me", 1002).json()["addr_city"] == "Новый город"
+
+
+def test_admin_edit_works_after_the_lock(world):
+    world.fill(1002)
+    world.clock.now = AFTER_LOCK
+    assert world.call("PUT", "/api/admin/profiles/1002", ADMIN,
+                      json={"confirm": True, "addr_zip": "111"}).json() == {"updated_fields": ["addr_zip"]}
+
+
+def test_admin_edit_requires_confirm_fields_and_a_participant(world):
+    assert world.call("PUT", "/api/admin/profiles/1002", ADMIN,
+                      json={"likes": "x"}).json() == {"error": "confirmation_required"}
+    assert world.call("PUT", "/api/admin/profiles/1002", ADMIN,
+                      json={"confirm": True}).json() == {"error": "no_fields"}
+    r = world.call("PUT", "/api/admin/profiles/777777", ADMIN, json={"confirm": True, "likes": "x"})
+    assert r.status_code == 404 and r.json() == {"error": "not_found"}
+    assert "777777" not in r.text
+    assert world.scalar("SELECT count(*) FROM profiles") == 0
+
+
+def test_admin_edit_unchanged_value_reports_nothing_and_logs_nothing(world):
+    world.fill(1002)
+    r = world.call("PUT", "/api/admin/profiles/1002", ADMIN,
+                   json={"confirm": True, "addr_zip": "000"})
+    assert r.json() == {"updated_fields": []}
+    assert world.scalar("SELECT count(*) FROM admin_audit") == 0
+
+
+def test_there_is_no_way_to_read_a_card_through_the_admin_route(world):
+    world.fill(1002)
+    assert world.call("GET", "/api/admin/profiles/1002", ADMIN).status_code == 405
+    assert world.call("PUT", "/api/admin/profiles/abc", ADMIN,
+                      json={"confirm": True, "likes": "x"}).json() == {
+        "error": "invalid_request", "fields": ["tg_id"]}
+
+
+# --- audit whitelist ------------------------------------------------------------
+
+@pytest.mark.parametrize("detail", [
+    "1001:1002", "1002", "likes=секрет", "addr_zip=111", "likes,", "likes,bogus", "incomplete=x",
+    "a" * 50, "likes\nname",
+])
+def test_audit_rejects_anything_but_field_names_and_counts(world, detail):
+    with pytest.raises(ValueError) as exc:
+        audit.record(world.db, ADMIN, "edit_profile", detail=detail)
+    assert detail not in str(exc.value)
+    world.db.rollback()
+    assert world.scalar("SELECT count(*) FROM admin_audit") == 0
+
+
+@pytest.mark.parametrize("action", ["peek", "draw_pairs", ""])
+def test_audit_rejects_unknown_actions(world, action):
+    with pytest.raises(ValueError):
+        audit.record(world.db, ADMIN, action)
+
+
+@pytest.mark.parametrize("detail", ["", "likes", "name,addr_zip,addr_phone", "incomplete=3"])
+def test_audit_accepts_allowed_details(world, detail):
+    audit.record(world.db, ADMIN, "edit_profile", detail=detail)
+    world.db.commit()
+
+
+def test_everything_the_app_wrote_to_audit_passes_the_whitelist(world):
+    world.fill(1001, 1002, 1003)
+    world.call("PUT", "/api/admin/profiles/1002", ADMIN, json={"confirm": True, "likes": "новое"})
+    world.draw(force=True)
+    world.call("POST", "/api/admin/reset", ADMIN, json={"confirm": True})
+    rows = world.db.execute("SELECT action, detail, target_tg_id FROM admin_audit ORDER BY id").fetchall()
+    assert [r["action"] for r in rows] == ["edit_profile", "draw_force", "reset"]
+    assert all(audit.is_allowed(r["action"], r["detail"]) for r in rows)
+    assert [r["target_tg_id"] for r in rows] == [1002, None, None]
+
+
+# --- the admin never sees pairs ----------------------------------------------------
+
+def test_admin_responses_never_contain_pairs_or_other_cards(make_world):
+    w = make_world(pinned_pairs=[(1002, 1001)])
+    w.fill()
+    bodies = [w.draw().text]
+    bodies += [w.get(p, ADMIN).text for p in ("/api/state", "/api/admin/status")]
+    bodies.append(w.call("POST", "/api/admin/draw", ADMIN, json={}).text)
+    bodies.append(w.call("PUT", "/api/admin/profiles/1003", ADMIN,
+                         json={"confirm": True, "likes": "иное"}).text)
+    own_target = w.pairs()[ADMIN]
+    bodies.append(w.get("/api/giftee", ADMIN).text)       # the admin's own giftee is theirs to see
+    joined = "\n".join(bodies)
+    for other in NAMES:
+        if other != own_target:
+            assert f"-{other}" not in joined, other
+    for word in ("giver", "receiver"):
+        assert word not in joined.lower()
+    # nobody's id/pair is in the audit trail either
+    for row in w.db.execute("SELECT detail FROM admin_audit"):
+        assert not re.search(r"\d{4}:\d{4}", row["detail"])

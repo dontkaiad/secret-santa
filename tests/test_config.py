@@ -109,5 +109,21 @@ def test_warning_when_lock_not_set(caplog):
 def test_no_warning_when_lock_set(caplog):
     log = logging.getLogger("test.config")
     with caplog.at_level(logging.WARNING, logger="test.config"):
+        warn_about_settings(load_settings({
+            "PROFILES_LOCK_AT": "2026-12-01T12:00:00Z", "SITE_URL": "https://santa.example.test"}), log)
+    assert caplog.text == ""
+
+
+def test_warning_when_site_url_missing(caplog):
+    log = logging.getLogger("test.config")
+    with caplog.at_level(logging.WARNING, logger="test.config"):
         warn_about_settings(load_settings({"PROFILES_LOCK_AT": "2026-12-01T12:00:00Z"}), log)
+    assert "SITE_URL" in caplog.text and "PROFILES_LOCK_AT" not in caplog.text
+
+
+def test_no_site_url_warning_in_dev_mode(caplog):
+    log = logging.getLogger("test.config")
+    with caplog.at_level(logging.WARNING, logger="test.config"):
+        warn_about_settings(load_settings({
+            "PROFILES_LOCK_AT": "2026-12-01T12:00:00Z", "ALLOW_DEV_AUTH": "true"}), log)
     assert caplog.text == ""

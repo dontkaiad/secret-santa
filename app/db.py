@@ -29,6 +29,7 @@ def migrate(conn: psycopg.Connection, directory: Path = MIGRATIONS_DIR) -> List[
     )
     conn.commit()
     done = {r["name"] for r in conn.execute("SELECT name FROM schema_migrations")}
+    conn.commit()  # end the read transaction so each migration below is a real transaction
     applied: List[str] = []
     for path in migration_files(directory):
         if path.name in done:

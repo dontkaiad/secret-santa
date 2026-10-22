@@ -9,32 +9,20 @@ import logging
 import random
 from dataclasses import dataclass, field
 from datetime import datetime
-from typing import List, Mapping, Optional, Sequence
+from typing import List, Optional, Sequence
 
 import psycopg
 from psycopg.pq import TransactionStatus
 
+from app import audit
 from app.auth.base import Participant
+from app.cards import NO_NAME, profile_complete
 from app.draw import (
     ALREADY_DONE, INCOMPLETE_CARDS, TOO_EARLY, WRITE_FAILED, DrawError, Pair, make_pairs,
 )
 from app.phases import can_run_draw
 
 logger = logging.getLogger("secret_santa.draw")
-
-_ADDRESS_FIELDS = ("addr_fio", "addr_country", "addr_city", "addr_zip", "addr_line", "addr_phone")
-
-
-def profile_complete(profile: Optional[Mapping]) -> bool:
-    """At least one of likes/dislikes, and every address field."""
-    if profile is None:
-        return False
-
-    def filled(key: str) -> bool:
-        return bool((profile.get(key) or "").strip())
-
-    return (filled("likes") or filled("dislikes")) and all(filled(k) for k in _ADDRESS_FIELDS)
-
 
 @dataclass(frozen=True)
 class DrawResult:
@@ -51,10 +39,7 @@ def _write_draw(conn: psycopg.Connection, pairs: Sequence[Pair], now: datetime) 
 
 
 def _write_audit(conn: psycopg.Connection, admin_tg_id: int, action: str, detail: str) -> None:
-    conn.execute(
-        "INSERT INTO admin_audit (admin_tg_id, action, detail) VALUES (%s, %s, %s)",
-        (admin_tg_id, action, detail),
-    )
+    audit.record(conn, admin_tg_id, action, detail=detail)
 
 
 def run_draw(
@@ -93,7 +78,7 @@ def run_draw(
             for r in conn.execute("SELECT * FROM profiles WHERE tg_id = ANY(%s)", (ids,))
         }
         incomplete = [
-            (cards[p.tg_id]["name"].strip() if p.tg_id in cards else "") or p.name or str(p.tg_id)
+            (cards[p.tg_id]["name"].strip() if p.tg_id in cards else "") or p.name or NO_NAME
             for p in participants
             if not profile_complete(cards.get(p.tg_id))
         ]
@@ -106,7 +91,7 @@ def run_draw(
             _write_audit(
                 conn, admin_tg_id,
                 "draw_force" if incomplete else "draw",
-                f"incomplete={len(incomplete)}" if incomplete else "",
+                audit.count_detail("incomplete", len(incomplete)) if incomplete else "",
             )
         except psycopg.Error:
             failed = True  # raised below, outside the except, so no DB message is chained

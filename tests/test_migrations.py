@@ -98,3 +98,14 @@ def test_notify_log_dedup_index_exists(conn):
         "AND indexname = 'notify_log_kind_tg_id_idx'"
     ).fetchone()
     assert row is not None
+
+
+def test_migrations_are_committed_for_other_connections(conn):
+    db.migrate(conn)
+    other = db.connect(DSN)
+    try:
+        row = other.execute("SELECT count(*) AS n FROM schema_migrations").fetchone()
+        assert row["n"] == 1
+        assert other.execute("SELECT 1 FROM settings WHERE id = 1").fetchone() is not None
+    finally:
+        other.close()

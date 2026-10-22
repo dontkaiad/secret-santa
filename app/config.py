@@ -113,6 +113,11 @@ def warn_about_settings(settings: Settings, log: logging.Logger) -> None:
             "PROFILES_LOCK_AT is not set: cards never lock and the draw can be run at any "
             "time. Set it in production."
         )
+    if not settings.site_url and not settings.allow_dev_auth:
+        log.warning(
+            "SITE_URL is not set: every state-changing request will be rejected "
+            "(it is the only allowed Origin)."
+        )
 
 
 def load_settings(env: Optional[Mapping[str, str]] = None) -> Settings:
