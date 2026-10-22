@@ -91,13 +91,14 @@ def test_admin_audit_action_constrained(conn):
         conn.execute("INSERT INTO admin_audit (admin_tg_id, action) VALUES (1001, 'peek')")
 
 
-def test_notify_log_dedup_index_exists(conn):
+def test_notify_log_is_unique_per_kind_and_recipient(conn):
     db.migrate(conn)
-    row = conn.execute(
-        "SELECT 1 FROM pg_indexes WHERE tablename = 'notify_log' "
-        "AND indexname = 'notify_log_kind_tg_id_idx'"
-    ).fetchone()
-    assert row is not None
+    conn.execute("INSERT INTO notify_log (kind, tg_id, status) VALUES ('draw_done', 1001, 'sending')")
+    with pytest.raises(psycopg.errors.UniqueViolation):
+        conn.execute("INSERT INTO notify_log (kind, tg_id, status) VALUES ('draw_done', 1001, 'sent')")
+    conn.rollback()
+    with pytest.raises(psycopg.errors.CheckViolation):
+        conn.execute("INSERT INTO notify_log (kind, tg_id, status) VALUES ('draw_done', 1002, 'maybe')")
 
 
 def test_migrations_are_committed_for_other_connections(conn):

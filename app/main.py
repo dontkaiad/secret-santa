@@ -4,7 +4,11 @@ Run with:  uvicorn app.main:create_app --factory
 """
 from __future__ import annotations
 
+import asyncio
+import contextlib
 import logging
+import os
+from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from typing import Callable, Optional
 from urllib.parse import urlsplit
@@ -17,6 +21,8 @@ from app import db, errors
 from app.auth import load_adapter
 from app.auth.base import AuthAdapter
 from app.config import Settings, load_settings, warn_about_settings
+from app.notify import BotApiSender, Notifier
+from app.reminders import TICK_SECONDS, reminder_tick
 from app.routes import admin, public
 
 logger = logging.getLogger("secret_santa")
@@ -38,15 +44,50 @@ def create_app(
     adapter: Optional[AuthAdapter] = None,
     connect: Optional[Callable[[], psycopg.Connection]] = None,
     now: Optional[Callable[[], datetime]] = None,
+    notifier: Optional[Notifier] = None,
+    reminder_interval: float = TICK_SECONDS,
 ) -> FastAPI:
+    """Build the app. Run it with ONE worker process: the reminder loop lives in
+    the process, and several workers would each run it."""
     settings = settings or load_settings()
     warn_about_settings(settings, logger)
+    if (os.environ.get("WEB_CONCURRENCY") or "1").strip() not in ("", "1"):
+        logger.warning("WEB_CONCURRENCY > 1: run a single worker, or reminders will be duplicated.")
 
-    app = FastAPI(title="secret-santa", docs_url=None, redoc_url=None, openapi_url=None)
+    connect = connect or (lambda: db.connect(settings.database_url))
+    adapter = adapter or load_adapter(settings)
+    now = now or (lambda: datetime.now(timezone.utc))
+    if notifier is None and settings.notify_bot_token:
+        notifier = Notifier(BotApiSender(settings.notify_bot_token), connect, settings)
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI):
+        task = None
+        if notifier is not None and settings.profiles_lock_at is not None:
+            task = asyncio.create_task(_reminder_loop(reminder_interval))
+        app.state.reminder_task = task
+        yield
+        if task is not None:
+            task.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await task
+
+    async def _reminder_loop(interval: float) -> None:
+        while True:
+            try:
+                await asyncio.to_thread(reminder_tick, settings, adapter, connect, notifier, now())
+            except Exception as exc:  # keep the loop alive; never log the message
+                logger.warning("reminder tick failed (%s)", type(exc).__name__)
+            await asyncio.sleep(interval)
+
+    app = FastAPI(title="secret-santa", docs_url=None, redoc_url=None, openapi_url=None,
+                  lifespan=lifespan)
     app.state.settings = settings
-    app.state.adapter = adapter or load_adapter(settings)
-    app.state.connect = connect or (lambda: db.connect(settings.database_url))
-    app.state.now = now or (lambda: datetime.now(timezone.utc))
+    app.state.adapter = adapter
+    app.state.connect = connect
+    app.state.now = now
+    app.state.notifier = notifier
+    app.state.reminder_task = None
     errors.install(app)
 
     allowed_origin = _origin_of(settings.site_url)

@@ -110,14 +110,16 @@ def test_no_warning_when_lock_set(caplog):
     log = logging.getLogger("test.config")
     with caplog.at_level(logging.WARNING, logger="test.config"):
         warn_about_settings(load_settings({
-            "PROFILES_LOCK_AT": "2026-12-01T12:00:00Z", "SITE_URL": "https://santa.example.test"}), log)
+            "PROFILES_LOCK_AT": "2026-12-01T12:00:00Z", "SITE_URL": "https://santa.example.test",
+            "NOTIFY_BOT_TOKEN": "x"}), log)
     assert caplog.text == ""
 
 
 def test_warning_when_site_url_missing(caplog):
     log = logging.getLogger("test.config")
     with caplog.at_level(logging.WARNING, logger="test.config"):
-        warn_about_settings(load_settings({"PROFILES_LOCK_AT": "2026-12-01T12:00:00Z"}), log)
+        warn_about_settings(load_settings({
+            "PROFILES_LOCK_AT": "2026-12-01T12:00:00Z", "NOTIFY_BOT_TOKEN": "x"}), log)
     assert "SITE_URL" in caplog.text and "PROFILES_LOCK_AT" not in caplog.text
 
 
@@ -125,5 +127,24 @@ def test_no_site_url_warning_in_dev_mode(caplog):
     log = logging.getLogger("test.config")
     with caplog.at_level(logging.WARNING, logger="test.config"):
         warn_about_settings(load_settings({
-            "PROFILES_LOCK_AT": "2026-12-01T12:00:00Z", "ALLOW_DEV_AUTH": "true"}), log)
+            "PROFILES_LOCK_AT": "2026-12-01T12:00:00Z", "ALLOW_DEV_AUTH": "true",
+            "NOTIFY_BOT_TOKEN": "x"}), log)
     assert caplog.text == ""
+
+
+def test_warning_when_notify_token_missing(caplog):
+    log = logging.getLogger("test.config")
+    with caplog.at_level(logging.WARNING, logger="test.config"):
+        warn_about_settings(load_settings({
+            "PROFILES_LOCK_AT": "2026-12-01T12:00:00Z", "ALLOW_DEV_AUTH": "true"}), log)
+    assert "NOTIFY_BOT_TOKEN" in caplog.text
+
+
+def test_secrets_are_not_in_settings_repr():
+    s = load_settings({
+        "NOTIFY_BOT_TOKEN": "123456:SECRET-TOKEN-xyz", "SESSION_SECRET": "sess-secret",
+        "DATABASE_URL": "postgresql://u:db-password@h/db",
+        "AUTH_DATABASE_URL": "postgresql://u:auth-password@h/db"})
+    text = repr(s)
+    for secret in ("SECRET-TOKEN-xyz", "sess-secret", "db-password", "auth-password"):
+        assert secret not in text

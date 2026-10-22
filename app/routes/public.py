@@ -5,7 +5,7 @@ from datetime import datetime, timezone
 from typing import Dict, Optional
 
 import psycopg
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, BackgroundTasks, Depends, Request
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.cards import (
@@ -135,17 +135,21 @@ def giftee(request: Request, tg_id: int = Depends(current_user),
 
 
 @router.post("/giftee/sent")
-def mark_sent(body: dict, tg_id: int = Depends(current_user),
-              settings: Settings = Depends(get_settings), now: datetime = Depends(get_now),
+def mark_sent(body: dict, request: Request, tasks: BackgroundTasks,
+              tg_id: int = Depends(current_user), now: datetime = Depends(get_now),
               conn: psycopg.Connection = Depends(get_conn)):
     if not draw_done(conn):
         raise ApiError(409, "not_drawn")
-    with conn.transaction():
-        conn.execute(
-            "UPDATE draw SET gift_status = 'sent', sent_at = %s "
-            "WHERE giver_tg_id = %s AND gift_status = 'pending'", (now, tg_id))
-        pair = conn.execute(
-            "SELECT gift_status, sent_at FROM draw WHERE giver_tg_id = %s", (tg_id,)).fetchone()
+    first = conn.execute(
+        "UPDATE draw SET gift_status = 'sent', sent_at = %s "
+        "WHERE giver_tg_id = %s AND gift_status = 'pending' RETURNING receiver_tg_id",
+        (now, tg_id)).fetchone()
+    conn.commit()                       # notify only after the change is saved
+    notifier = request.app.state.notifier
+    if first and notifier:
+        tasks.add_task(notifier.notify_gift_sent, [first["receiver_tg_id"]])
+    pair = conn.execute(
+        "SELECT gift_status, sent_at FROM draw WHERE giver_tg_id = %s", (tg_id,)).fetchone()
     if pair is None:
         raise ApiError(404, "not_assigned")
     return {"gift_status": pair["gift_status"], "sent_at": iso(pair["sent_at"])}

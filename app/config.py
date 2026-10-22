@@ -66,16 +66,16 @@ def parse_pinned_pairs(raw: str) -> List[Tuple[int, int]]:
 
 @dataclass(frozen=True)
 class Settings:
-    database_url: str = ""
+    database_url: str = field(default="", repr=False)
     auth_adapter: str = "heylark"
-    auth_database_url: str = ""
+    auth_database_url: str = field(default="", repr=False)
     auth_app_name: str = ""
-    session_secret: str = ""
+    session_secret: str = field(default="", repr=False)
     login_url: str = ""
     allow_dev_auth: bool = False
     dev_participants: List[int] = field(default_factory=list)
     admin_tg_ids: List[int] = field(default_factory=list)
-    notify_bot_token: str = ""
+    notify_bot_token: str = field(default="", repr=False)
     event_name: str = ""
     site_url: str = ""
     budget: str = ""
@@ -113,6 +113,8 @@ def warn_about_settings(settings: Settings, log: logging.Logger) -> None:
             "PROFILES_LOCK_AT is not set: cards never lock and the draw can be run at any "
             "time. Set it in production."
         )
+    if not settings.notify_bot_token:
+        log.warning("NOTIFY_BOT_TOKEN is not set: Telegram notifications are disabled.")
     if not settings.site_url and not settings.allow_dev_auth:
         log.warning(
             "SITE_URL is not set: every state-changing request will be rejected "

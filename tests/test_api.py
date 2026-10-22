@@ -1,136 +1,16 @@
 import json
 import logging
-import os
 import re
-from datetime import datetime, timedelta, timezone
 
 import pytest
-from fastapi.testclient import TestClient
 
-from app import audit, db
-from app.auth.base import Participant
+from app import audit
 from app.config import Settings
 from app.main import create_app
-
-DSN = os.environ.get("TEST_DATABASE_URL", "")
-SITE = "https://santa.example.test"
-NAMES = {1001: "Анна", 1002: "Борис", 1003: "Вера", 1004: "Глеб", 1005: "Дина"}
-ADMIN = 1001
-OUTSIDER = 9999
-T0 = datetime(2026, 12, 1, 10, 0, tzinfo=timezone.utc)
-LOCK = datetime(2026, 12, 1, 12, 0, tzinfo=timezone.utc)
-AFTER_LOCK = LOCK + timedelta(hours=1)
-
-
-class FakeAdapter:
-    def __init__(self, names):
-        self.names = names
-
-    def get_tg_id(self, request):
-        raw = request.headers.get("x-user-id")
-        return int(raw) if raw else None
-
-    def has_access(self, tg_id):
-        return tg_id in self.names
-
-    def get_display_name(self, tg_id):
-        return self.names.get(tg_id)
-
-    def list_participants(self):
-        return [Participant(i, n) for i, n in self.names.items()]
-
-
-class Clock:
-    def __init__(self):
-        self.now = T0
-
-    def __call__(self):
-        return self.now
-
-
-class World:
-    def __init__(self, **overrides):
-        self.clock = Clock()
-        values = dict(
-            database_url=DSN, admin_tg_ids=[ADMIN], site_url=SITE, event_name="Тест",
-            budget="1000", profiles_lock_at=LOCK, draw_at=LOCK + timedelta(days=1),
-            gift_deadline=LOCK + timedelta(days=10),
-        )
-        values.update(overrides)
-        self.settings = Settings(**values)
-        self.app = create_app(self.settings, FakeAdapter(NAMES), lambda: db.connect(DSN), self.clock)
-        self.client = TestClient(self.app, base_url=SITE)
-        self.db = db.connect(DSN)
-
-    def close(self):
-        self.db.close()
-        self.client.close()
-
-    def call(self, method, path, user=None, json=None, origin=SITE, headers=None, **kw):
-        h = dict(headers or {})
-        if user is not None:
-            h["x-user-id"] = str(user)
-        if origin is not None:
-            h["origin"] = origin
-        if json is None and method in ("POST", "PUT"):
-            json = {}
-        return self.client.request(method, path, headers=h, json=json, **kw)
-
-    def get(self, path, user=None, **kw):
-        return self.call("GET", path, user, **kw)
-
-    def fill(self, *ids):
-        for i in ids or NAMES:
-            r = self.call("PUT", "/api/me", i, json={
-                "likes": f"секрет-{i}", "addr_fio": f"фио-{i}", "addr_country": "Страна",
-                "addr_city": "Город", "addr_zip": "000", "addr_line": f"улица-{i}",
-                "addr_phone": "+0"})
-            assert r.status_code == 200, r.text
-
-    def draw(self, force=False):
-        self.clock.now = AFTER_LOCK
-        r = self.call("POST", "/api/admin/draw", ADMIN, json={"force": force})
-        assert r.status_code == 200, r.text
-        return r
-
-    def pairs(self):
-        self.db.rollback()
-        return {r["giver_tg_id"]: r["receiver_tg_id"]
-                for r in self.db.execute("SELECT giver_tg_id, receiver_tg_id FROM draw")}
-
-    def scalar(self, query):
-        self.db.rollback()
-        return list(self.db.execute(query).fetchone().values())[0]
-
-
-@pytest.fixture()
-def make_world():
-    if not DSN:
-        pytest.skip("TEST_DATABASE_URL is not set")
-    worlds = []
-
-    def factory(**overrides):
-        c = db.connect(DSN)
-        try:
-            c.execute("DROP SCHEMA public CASCADE")
-            c.execute("CREATE SCHEMA public")
-            c.commit()
-            db.migrate(c)
-        finally:
-            c.close()
-        w = World(**overrides)
-        worlds.append(w)
-        return w
-
-    yield factory
-    for w in worlds:
-        w.close()
-
-
-@pytest.fixture()
-def world(make_world):
-    return make_world()
-
+from tests.support import (
+    ADMIN, AFTER_LOCK, LOCK, NAMES, OUTSIDER, SITE, T0, Clock, FakeAdapter,
+)
+from datetime import timedelta
 
 # --- auth matrix: every endpoint ------------------------------------------
 
@@ -143,6 +23,7 @@ ENDPOINTS = [
     ("GET", "/api/admin/status", True),
     ("POST", "/api/admin/draw", True),
     ("POST", "/api/admin/reset", True),
+    ("POST", "/api/admin/notify/resend", True),
     ("PUT", "/api/admin/profiles/1002", True),
 ]
 IDS = [f"{m} {p}" for m, p, _ in ENDPOINTS]
@@ -246,7 +127,8 @@ def test_startup_warns_when_lock_not_set(caplog):
 
 def test_startup_quiet_when_configured(caplog):
     with caplog.at_level(logging.WARNING, logger="secret_santa"):
-        create_app(Settings(site_url=SITE, profiles_lock_at=LOCK), FakeAdapter(NAMES),
+        create_app(Settings(site_url=SITE, profiles_lock_at=LOCK, notify_bot_token="x"),
+                   FakeAdapter(NAMES),
                    lambda: None, Clock())
     assert caplog.text == ""
 
@@ -444,15 +326,16 @@ def test_admin_status_after_draw_has_only_counters(world):
 def test_admin_status_undelivered_names_only_for_non_pair_kinds(world):
     with world.db.cursor() as cur:
         cur.executemany(
-            "INSERT INTO notify_log (tg_id, kind, ok, error) VALUES (%s, %s, %s, %s)",
-            [(1003, "fill_reminder", False, "403"), (1004, "draw_done", False, "403"),
-             (1005, "gift_sent", False, "403"), (1002, "draw_done", False, "403"),
-             (1002, "draw_done", True, "")])
+            "INSERT INTO notify_log (tg_id, kind, status, attempts, error) VALUES (%s, %s, %s, 1, %s)",
+            [(1003, "fill_reminder", "failed", "network_error"), (1004, "draw_done", "blocked", "forbidden"),
+             (1005, "gift_sent", "blocked", "forbidden"), (1002, "draw_done", "sent", ""),
+             (1001, "gift_sent", "sending", "")])
     world.db.commit()
     body = world.get("/api/admin/status", ADMIN).json()
-    assert body["undelivered"] == [{"name": "Глеб", "kind": "draw_done"},
-                                   {"name": "Вера", "kind": "fill_reminder"}]
+    assert body["undelivered"] == [{"name": "Глеб", "kind": "draw_done", "status": "blocked"},
+                                   {"name": "Вера", "kind": "fill_reminder", "status": "failed"}]
     assert body["undelivered_gift_sent"] == 1
+    assert body["undelivered_count"] == 3 and body["notifications_unconfirmed"] == 1
     assert "Дина" not in json.dumps(body["undelivered"], ensure_ascii=False)
 
 

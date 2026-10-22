@@ -35,18 +35,23 @@ CREATE TABLE settings (
 );
 INSERT INTO settings (id) VALUES (1);
 
--- Delivery log of Telegram notifications (a user must press /start first).
+-- One row per (kind, recipient): the row is CLAIMED ('sending') before the
+-- message goes out, so a restart in the middle of a mailing never sends twice.
+--   sending  claimed; outcome unknown (stays so if the process died mid-send)
+--   sent     delivered
+--   failed   transient failure (network, 5xx); retried up to a limit
+--   blocked  permanent (no /start, bot blocked, chat not found); not retried
+-- `error` holds a short code only, never a response body or a URL.
 CREATE TABLE notify_log (
-    id         BIGSERIAL PRIMARY KEY,
-    tg_id      BIGINT      NOT NULL,
     kind       TEXT        NOT NULL,
-    ok         BOOLEAN     NOT NULL,
+    tg_id      BIGINT      NOT NULL,
+    status     TEXT        NOT NULL CHECK (status IN ('sending', 'sent', 'failed', 'blocked')),
+    attempts   INTEGER     NOT NULL DEFAULT 0,
     error      TEXT        NOT NULL DEFAULT '',
-    created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    PRIMARY KEY (kind, tg_id)
 );
-CREATE INDEX notify_log_tg_id_idx ON notify_log (tg_id, created_at DESC);
--- Reminder de-duplication: "was this kind already delivered to this person?"
-CREATE INDEX notify_log_kind_tg_id_idx ON notify_log (kind, tg_id);
 
 -- Organizer actions. `detail` holds field names only, never card contents and
 -- never who got whom.

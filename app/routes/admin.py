@@ -5,7 +5,9 @@ from datetime import datetime
 from typing import List
 
 import psycopg
-from fastapi import APIRouter, Depends, Request
+from typing import Literal
+
+from fastapi import APIRouter, BackgroundTasks, Depends, Request
 from pydantic import BaseModel, ConfigDict
 
 from app import audit
@@ -18,6 +20,7 @@ from app.draw import (
 )
 from app.draw_service import run_draw
 from app.errors import ApiError
+from app.notify import DRAW_DONE, FILL_REMINDER, GIFT_SENT
 from app.phases import can_run_draw, current_phase
 from app.routes.public import CardPatch, draw_done
 
@@ -29,7 +32,7 @@ _DRAW_STATUS = {
 }
 # Notification kinds whose failures name a person. Failures of the "your santa
 # sent it" notice are only counted: naming the recipient would hint at a pair.
-_NAMED_KINDS = ("fill_reminder", "draw_done")
+_NAMED_KINDS = (FILL_REMINDER, DRAW_DONE)
 
 
 class DrawBody(BaseModel):
@@ -61,11 +64,12 @@ def status(request: Request, _: int = Depends(current_admin),
     names = {p.tg_id: display_name(cards.get(p.tg_id), p.name) for p in roster}
 
     failed = conn.execute(
-        "SELECT DISTINCT kind, tg_id FROM notify_log n WHERE NOT ok AND NOT EXISTS "
-        "(SELECT 1 FROM notify_log o WHERE o.kind = n.kind AND o.tg_id = n.tg_id AND o.ok)"
+        "SELECT kind, tg_id, status FROM notify_log WHERE status IN ('failed', 'blocked')"
     ).fetchall()
+    unconfirmed = conn.execute(
+        "SELECT count(*) AS n FROM notify_log WHERE status = 'sending'").fetchone()["n"]
     undelivered = sorted(
-        ({"name": names[r["tg_id"]], "kind": r["kind"]} for r in failed
+        ({"name": names[r["tg_id"]], "kind": r["kind"], "status": r["status"]} for r in failed
          if r["kind"] in _NAMED_KINDS and r["tg_id"] in names),
         key=lambda x: (x["kind"], x["name"].casefold()))
     sent = conn.execute(
@@ -80,13 +84,17 @@ def status(request: Request, _: int = Depends(current_admin),
         "incomplete": incomplete,
         "gifts_sent": sent["sent"],
         "gifts_total": sent["total"],
+        "notifications_enabled": request.app.state.notifier is not None,
         "undelivered": undelivered,
-        "undelivered_gift_sent": sum(1 for r in failed if r["kind"] == "gift_sent"),
+        "undelivered_gift_sent": sum(1 for r in failed if r["kind"] == GIFT_SENT),
+        "undelivered_count": sum(1 for r in failed if r["kind"] in _NAMED_KINDS + (GIFT_SENT,)),
+        "notifications_unconfirmed": unconfirmed,
     }
 
 
 @router.post("/draw")
-def draw(body: DrawBody, request: Request, admin: int = Depends(current_admin),
+def draw(body: DrawBody, request: Request, tasks: BackgroundTasks,
+         admin: int = Depends(current_admin),
          settings: Settings = Depends(get_settings), now: datetime = Depends(get_now),
          conn: psycopg.Connection = Depends(get_conn)):
     roster = request.app.state.adapter.list_participants()
@@ -98,6 +106,11 @@ def draw(body: DrawBody, request: Request, admin: int = Depends(current_admin),
         if e.code == INCOMPLETE_CARDS:
             extra.update(incomplete=e.incomplete, incomplete_count=len(e.incomplete))
         raise ApiError(_DRAW_STATUS.get(e.code, 500), e.code, **extra) from None
+    # run_draw has committed. Sending happens afterwards, in the background, and
+    # nothing that goes wrong there can undo the draw.
+    notifier = request.app.state.notifier
+    if notifier:
+        tasks.add_task(notifier.notify_draw_done, result.participant_ids)
     return {"ok": True, "participants": len(result.participant_ids), "forced": result.forced}
 
 
@@ -111,8 +124,37 @@ def reset(body: ConfirmBody, admin: int = Depends(current_admin),
         if not row["draw_done"]:
             raise ApiError(409, "not_drawn")
         conn.execute("DELETE FROM draw")
+        # The next draw is a new mailing; reminders are about cards and stay.
+        conn.execute("DELETE FROM notify_log WHERE kind = ANY(%s)", ([DRAW_DONE, GIFT_SENT],))
         conn.execute("UPDATE settings SET draw_done = false, drawn_at = NULL WHERE id = 1")
         audit.record(conn, admin, "reset")
+    return {"ok": True}
+
+
+class ResendBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    kind: Literal["draw_done", "gift_sent"]
+    include_unconfirmed: bool = False
+
+
+@router.post("/notify/resend")
+def resend(body: ResendBody, request: Request, tasks: BackgroundTasks,
+           _: int = Depends(current_admin), conn: psycopg.Connection = Depends(get_conn)):
+    """Run a mailing again. Idempotent: whoever already got the message is skipped,
+    whoever failed or was blocked (e.g. has pressed /start since) is retried."""
+    notifier = request.app.state.notifier
+    if notifier is None:
+        raise ApiError(409, "notifications_disabled")
+    if not draw_done(conn):
+        raise ApiError(409, "not_drawn")
+    if body.kind == DRAW_DONE:
+        ids = [p.tg_id for p in request.app.state.adapter.list_participants()]
+        job = notifier.notify_draw_done
+    else:
+        ids = [r["receiver_tg_id"] for r in conn.execute(
+            "SELECT receiver_tg_id FROM draw WHERE gift_status = 'sent'")]
+        job = notifier.notify_gift_sent
+    tasks.add_task(job, ids, manual=True, include_unconfirmed=body.include_unconfirmed)
     return {"ok": True}
 
 
