@@ -263,6 +263,17 @@ def test_giftee_is_only_the_callers_own(world):
         assert body["budget"] == "1000" and body["gift_deadline"] == "2026-12-11T12:00:00Z"
 
 
+def test_giftee_card_ready_flag(world):
+    world.fill(1001, 1002, 1003, 1004)             # 1005 never filled in
+    world.draw(force=True)
+    pairs = world.pairs()
+    for giver, receiver in pairs.items():
+        body = world.get("/api/giftee", giver).json()
+        assert body["card_ready"] is (receiver != 1005)
+        if receiver == 1005:
+            assert body["likes"] == "" and body["address"]["line"] == "" and body["name"] == "Дина"
+
+
 def test_giftee_cannot_be_steered_by_parameters(world):
     world.fill()
     world.draw()

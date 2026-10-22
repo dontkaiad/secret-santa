@@ -1,9 +1,168 @@
-import { TEXT } from '../text.js';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { api as defaultApi } from '../api.js';
+import { copyText, formatAddress } from '../address.js';
+import ConfirmDialog from '../components/ConfirmDialog.jsx';
+import { formatMoment } from '../format.js';
+import { explain, TEXT } from '../text.js';
 
-export default function Giftee() {
+const G = TEXT.giftee;
+
+// Everything here comes from GET /api/giftee: the caller's own giftee, nothing
+// else. Who gives to the caller is never known to the page. All values are
+// rendered as text.
+export default function Giftee({ api = defaultApi }) {
+  const [data, setData] = useState(null);
+  const [loadError, setLoadError] = useState(null);
+  const [confirming, setConfirming] = useState(false);
+  const [sending, setSending] = useState(false);
+  const [sendError, setSendError] = useState(null);
+  const [copy, setCopy] = useState('idle');           // idle | copied | manual
+  const sendingRef = useRef(false);
+  const manualRef = useRef(null);
+
+  const load = useCallback(async () => {
+    try {
+      setData(await api.get('/api/giftee'));
+      setLoadError(null);
+    } catch (error) {
+      setLoadError(explain(error));
+    }
+  }, [api]);
+
+  // On opening the screen, and whenever the tab comes back to the front: the
+  // organizer may have corrected the card in the meantime.
+  useEffect(() => { load(); }, [load]);
+  useEffect(() => {
+    const onVisible = () => { if (!document.hidden) load(); };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => document.removeEventListener('visibilitychange', onVisible);
+  }, [load]);
+
+  useEffect(() => {
+    if (copy === 'manual' && manualRef.current) manualRef.current.select();
+    if (copy !== 'copied') return undefined;
+    const timer = setTimeout(() => setCopy('idle'), 3000);
+    return () => clearTimeout(timer);
+  }, [copy]);
+
+  if (!data) {
+    return loadError ? (
+      <section className="panel center" role="alert">
+        <p>{loadError}</p>
+        <button type="button" className="btn" onClick={load}>{TEXT.retry}</button>
+      </section>
+    ) : <p className="muted center">{TEXT.loading}</p>;
+  }
+
+  if (!data.drawn) {
+    return (
+      <section className="panel cap lit center">
+        <h2 className="display section-title">{G.earlyTitle}</h2>
+        <p>{G.earlyText}</p>
+      </section>
+    );
+  }
+  if (!data.assigned) {
+    return (
+      <section className="panel cap center">
+        <h2 className="display section-title">{G.notAssignedTitle}</h2>
+        <p>{G.notAssignedText}</p>
+      </section>
+    );
+  }
+
+  const address = formatAddress(data.address);
+  const facts = [
+    ['likes', G.likes, data.likes],
+    ['dislikes', G.dislikes, data.dislikes],
+  ].filter(([, , value]) => (value || '').trim() !== '');
+  const isSent = data.gift_status === 'sent';
+
+  const doCopy = async () => setCopy(await copyText(address));
+
+  const markSent = async () => {
+    if (sendingRef.current) return;
+    sendingRef.current = true;
+    setConfirming(false);
+    setSending(true);
+    setSendError(null);
+    try {
+      const result = await api.post('/api/giftee/sent', {});
+      setData((d) => ({ ...d, gift_status: result.gift_status, sent_at: result.sent_at }));
+    } catch (error) {
+      setSendError(explain(error));
+    } finally {
+      sendingRef.current = false;
+      setSending(false);
+    }
+  };
+
   return (
-    <section className="panel">
-      <p className="muted">{TEXT.soon}</p>
-    </section>
+    <>
+      <section className="panel cap lit">
+        <p className="muted small">{G.heading}</p>
+        <h2 className="display giftee-name">{data.name}</h2>
+
+        {data.card_ready ? null : <p className="notice warn" role="status">{G.notFilled}</p>}
+
+        {facts.map(([key, title, value]) => (
+          <div className="fact" key={key}>
+            <h3>{title}</h3>
+            <p className="pre">{value}</p>
+          </div>
+        ))}
+
+        {address ? (
+          <div className="fact">
+            <h3>{G.address}</h3>
+            <p className="pre address-block">{address}</p>
+            <button type="button" className="btn ghost" onClick={doCopy}>{G.copy}</button>
+            <p className="status copied" role="status" aria-live="polite">{copy === 'copied' ? G.copied : null}</p>
+            {copy === 'manual' ? (
+              <div className="manual-copy">
+                <p className="muted small">{G.copyManualText}</p>
+                <textarea ref={manualRef} className="input" readOnly rows={Math.max(3, address.split('\n').length)}
+                  value={address} aria-label={G.copyManualTitle} onFocus={(e) => e.target.select()} />
+              </div>
+            ) : null}
+          </div>
+        ) : data.card_ready ? null : <p className="muted small">{G.noAddress}</p>}
+
+        {data.budget || data.gift_deadline ? (
+          <dl className="terms">
+            {data.budget ? (<><dt>{G.budget}</dt><dd>{data.budget}</dd></>) : null}
+            {data.gift_deadline ? (<><dt>{G.deadline}</dt><dd>{formatMoment(data.gift_deadline)}</dd></>) : null}
+          </dl>
+        ) : null}
+      </section>
+
+      <section className="panel cap center">
+        {isSent ? (
+          <>
+            <p className="sent-badge">{G.sent}</p>
+            {data.sent_at ? <p className="muted small">{G.sentAt(formatMoment(data.sent_at))}</p> : null}
+            <p>{G.sentThanks}</p>
+          </>
+        ) : (
+          <>
+            <button type="button" className="btn block" disabled={sending} onClick={() => setConfirming(true)}>
+              {sending ? G.sending : G.send}
+            </button>
+            <p className="status error" role="alert">{sendError}</p>
+          </>
+        )}
+      </section>
+
+      {confirming ? (
+        <ConfirmDialog
+          title={G.confirmTitle}
+          text={G.confirmText}
+          cancelLabel={G.confirmNo}
+          confirmLabel={G.confirmYes}
+          onCancel={() => setConfirming(false)}
+          onConfirm={markSent}
+        />
+      ) : null}
+    </>
   );
 }

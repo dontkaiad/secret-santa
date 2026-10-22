@@ -75,7 +75,7 @@ export default function App({ api = defaultApi, redirect = goToLogin }) {
     const screens = {
       home: <Home state={state} />,
       card: <MyCard state={state} api={api} onDirtyChange={setDirty} />,
-      giftee: <Giftee state={state} />,
+      giftee: <Giftee state={state} api={api} />,
       admin: <Admin state={state} />,
     };
     body = (
