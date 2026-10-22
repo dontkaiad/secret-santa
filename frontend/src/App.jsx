@@ -1,0 +1,91 @@
+import { useCallback, useEffect, useState } from 'react';
+import { api as defaultApi, goToLogin } from './api.js';
+import { TEXT, explain } from './text.js';
+import { useKeyboardOpen } from './hooks/useKeyboardOpen.js';
+import Garland from './components/Garland.jsx';
+import Snow from './components/Snow.jsx';
+import TabBar from './components/TabBar.jsx';
+import Home from './screens/Home.jsx';
+import MyCard from './screens/MyCard.jsx';
+import Giftee from './screens/Giftee.jsx';
+import Admin from './screens/Admin.jsx';
+import NoAccess from './screens/NoAccess.jsx';
+
+export default function App({ api = defaultApi, redirect = goToLogin }) {
+  const [view, setView] = useState({ kind: 'loading' });
+  const [tab, setTab] = useState('home');
+  useKeyboardOpen();
+
+  const load = useCallback(async () => {
+    try {
+      const state = await api.get('/api/state');
+      setView({ kind: 'ready', state });
+    } catch (error) {
+      if (error.status === 401) {
+        const sent = redirect(error.data && error.data.login_url);
+        setView(sent ? { kind: 'redirecting' } : { kind: 'noLogin' });
+      } else if (error.status === 403) {
+        setView({ kind: 'noAccess' });
+      } else {
+        setView({ kind: 'error', message: explain(error) });
+      }
+    }
+  }, [api, redirect]);
+
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  const state = view.kind === 'ready' ? view.state : null;
+  useEffect(() => {
+    document.title = state && state.event_name ? `${state.event_name} · ${TEXT.appName}` : TEXT.appName;
+  }, [state]);
+
+  let body;
+  if (view.kind === 'ready') {
+    const tabs = [
+      { id: 'home', label: TEXT.tabs.home },
+      { id: 'card', label: TEXT.tabs.card },
+      { id: 'giftee', label: TEXT.tabs.giftee },
+      ...(state.is_admin ? [{ id: 'admin', label: TEXT.tabs.admin }] : []),
+    ];
+    const screens = {
+      home: <Home state={state} />,
+      card: <MyCard state={state} />,
+      giftee: <Giftee state={state} />,
+      admin: <Admin state={state} />,
+    };
+    body = (
+      <>
+        <header className="top">
+          <h1 className="display">{state.event_name || TEXT.appName}</h1>
+        </header>
+        <main className="content">{screens[tab]}</main>
+        <TabBar tabs={tabs} current={tab} onSelect={setTab} />
+      </>
+    );
+  } else if (view.kind === 'noAccess') {
+    body = <main className="content"><NoAccess {...TEXT.noAccess} /></main>;
+  } else if (view.kind === 'noLogin') {
+    body = <main className="content"><NoAccess {...TEXT.loginMissing} /></main>;
+  } else if (view.kind === 'error') {
+    body = (
+      <main className="content">
+        <section className="panel center" role="alert">
+          <p>{view.message}</p>
+          <button type="button" className="btn" onClick={load}>{TEXT.retry}</button>
+        </section>
+      </main>
+    );
+  } else {
+    body = <main className="content"><p className="muted center">{TEXT.loading}</p></main>;
+  }
+
+  return (
+    <div className="app">
+      <Snow />
+      <Garland />
+      {body}
+    </div>
+  );
+}

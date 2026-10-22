@@ -84,6 +84,7 @@ class Settings:
     draw_at: Optional[datetime] = None
     gift_deadline: Optional[datetime] = None
     reminder_hours_before_lock: int = 48
+    static_dir: str = ""
     auto_draw: bool = False
     pinned_pairs: List[Tuple[int, int]] = field(default_factory=list, repr=False)
 
@@ -147,5 +148,6 @@ def load_settings(env: Optional[Mapping[str, str]] = None) -> Settings:
         gift_deadline=parse_moment(get("GIFT_DEADLINE"), "GIFT_DEADLINE"),
         reminder_hours_before_lock=_parse_hours(get("REMINDER_HOURS_BEFORE_LOCK")),
         auto_draw=_parse_auto_draw(get("AUTO_DRAW")),
+        static_dir=get("STATIC_DIR", "frontend/dist"),
         pinned_pairs=parse_pinned_pairs(get("SANTA_PINNED_PAIRS")),
     )

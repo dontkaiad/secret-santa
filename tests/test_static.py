@@ -1,0 +1,65 @@
+import pytest
+from fastapi.testclient import TestClient
+
+from app.config import Settings
+from app.main import create_app
+from tests.support import NAMES, SITE, Clock, FakeAdapter
+
+
+@pytest.fixture()
+def client(tmp_path):
+    (tmp_path / "assets").mkdir()
+    (tmp_path / "index.html").write_text("<!doctype html><title>shell</title>")
+    (tmp_path / "assets" / "app.js").write_text("console.log('x')")
+    (tmp_path.parent / "outside-secret.txt").write_text("TOP-SECRET")
+    app = create_app(Settings(site_url=SITE, static_dir=str(tmp_path), notify_bot_token="x",
+                              profiles_lock_at=None), FakeAdapter(NAMES), lambda: None, Clock())
+    return TestClient(app, base_url=SITE)
+
+
+def test_root_and_client_side_routes_get_the_shell(client):
+    for path in ("/", "/card", "/anything/deep/link"):
+        r = client.get(path)
+        assert r.status_code == 200 and "shell" in r.text
+
+
+def test_assets_are_served_as_files(client):
+    r = client.get("/assets/app.js")
+    assert r.status_code == 200 and "console.log" in r.text
+
+
+@pytest.mark.parametrize("path", ["/api", "/api/", "/api/nope", "/api/admin/nope"])
+def test_unknown_api_paths_are_json_404_not_the_shell(client, path):
+    r = client.get(path)
+    assert r.status_code == 404 and r.json() == {"error": "not_found"}
+
+
+def test_health_is_not_swallowed(client):
+    assert client.get("/health").json() == {"status": "ok"}
+
+
+@pytest.mark.parametrize("path", ["/../outside-secret.txt", "/%2e%2e/outside-secret.txt",
+                                  "/assets/../../outside-secret.txt", "/..%2foutside-secret.txt"])
+def test_no_path_traversal(client, path):
+    assert "TOP-SECRET" not in client.get(path).text
+
+
+def test_pages_carry_a_strict_csp_and_no_third_parties(client):
+    h = client.get("/").headers
+    csp = h["content-security-policy"]
+    assert "default-src 'self'" in csp and "frame-ancestors 'none'" in csp
+    assert "http" not in csp and "unsafe-inline" not in csp and "unsafe-eval" not in csp
+    assert h["x-content-type-options"] == "nosniff" and h["referrer-policy"] == "same-origin"
+
+
+def test_api_responses_stay_no_store_and_nosniff(client):
+    r = client.get("/api/state")
+    assert r.status_code == 401
+    assert r.headers["cache-control"] == "no-store" and r.headers["x-content-type-options"] == "nosniff"
+
+
+def test_no_frontend_dir_means_no_catch_all(tmp_path):
+    app = create_app(Settings(site_url=SITE, static_dir=str(tmp_path / "missing"),
+                              notify_bot_token="x", profiles_lock_at=None),
+                     FakeAdapter(NAMES), lambda: None, Clock())
+    assert TestClient(app).get("/").status_code == 404

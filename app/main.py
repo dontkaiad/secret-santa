@@ -24,6 +24,7 @@ from app.config import Settings, load_settings, warn_about_settings
 from app.notify import BotApiSender, Notifier
 from app.reminders import TICK_SECONDS, reminder_tick
 from app.routes import admin, public
+from app.static import CSP, mount_frontend
 
 logger = logging.getLogger("secret_santa")
 
@@ -102,7 +103,11 @@ def create_app(
         plain cross-site form cannot produce).
         """
         if not request.url.path.startswith("/api/"):
-            return await call_next(request)
+            response = await call_next(request)
+            response.headers["Content-Security-Policy"] = CSP
+            response.headers["X-Content-Type-Options"] = "nosniff"
+            response.headers["Referrer-Policy"] = "same-origin"
+            return response
         if request.method not in _SAFE_METHODS:
             if allowed_origin:
                 if (request.headers.get("origin") or "").lower().rstrip("/") != allowed_origin:
@@ -114,6 +119,7 @@ def create_app(
                 return _reject(415, "unsupported_media_type")
         response = await call_next(request)
         response.headers["Cache-Control"] = "no-store"
+        response.headers["X-Content-Type-Options"] = "nosniff"
         return response
 
     @app.get("/health")
@@ -122,4 +128,5 @@ def create_app(
 
     app.include_router(public.router)
     app.include_router(admin.router)
+    mount_frontend(app, settings.static_dir)    # last: its catch-all must not shadow the routes above
     return app
