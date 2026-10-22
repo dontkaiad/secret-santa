@@ -34,3 +34,8 @@ def test_pinned_pairs_invalid_does_not_echo_values(raw):
 def test_pinned_pairs_hidden_from_repr():
     s = load_settings({"SANTA_PINNED_PAIRS": "111:222"})
     assert "111" not in repr(s)
+
+
+def test_allow_dev_auth_flag():
+    assert load_settings({}).allow_dev_auth is False
+    assert load_settings({"ALLOW_DEV_AUTH": "true"}).allow_dev_auth is True

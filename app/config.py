@@ -46,6 +46,7 @@ class Settings:
     auth_app_name: str = ""
     session_secret: str = ""
     login_url: str = ""
+    allow_dev_auth: bool = False
     admin_tg_ids: List[int] = field(default_factory=list)
     notify_bot_token: str = ""
     event_name: str = ""
@@ -68,6 +69,7 @@ def load_settings(env: Optional[Mapping[str, str]] = None) -> Settings:
         auth_app_name=get("AUTH_APP_NAME"),
         session_secret=get("SESSION_SECRET"),
         login_url=get("LOGIN_URL"),
+        allow_dev_auth=get("ALLOW_DEV_AUTH").lower() in ("1", "true", "yes"),
         admin_tg_ids=parse_admin_ids(get("ADMIN_TG_IDS")),
         notify_bot_token=get("NOTIFY_BOT_TOKEN"),
         event_name=get("EVENT_NAME"),
