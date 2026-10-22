@@ -12,8 +12,8 @@ from typing import List, Optional, Protocol
 
 
 @dataclass(frozen=True)
-class Candidate:
-    """A person who is allowed in and could be added as a participant."""
+class Participant:
+    """A person in the game. Participation is decided by the adapter alone."""
     tg_id: int
     name: Optional[str] = None
 
@@ -26,10 +26,10 @@ class AuthAdapter(Protocol):
         """
 
     def has_access(self, tg_id: int) -> bool:
-        """True if this user may use the app at all."""
+        """True if this user may use the app at all (i.e. is a participant)."""
 
     def get_display_name(self, tg_id: int) -> Optional[str]:
         """A name to prefill in the user's card, if known."""
 
-    def list_candidates(self) -> List[Candidate]:
-        """Everyone with access; used by the seed script (read-only)."""
+    def list_participants(self) -> List[Participant]:
+        """Everyone with access, as of now. The draw takes its roster from here."""

@@ -3,10 +3,10 @@ from __future__ import annotations
 
 import importlib
 
-from app.auth.base import AuthAdapter, Candidate
+from app.auth.base import AuthAdapter, Participant
 from app.config import Settings
 
-__all__ = ["AuthAdapter", "Candidate", "load_adapter"]
+__all__ = ["AuthAdapter", "Participant", "load_adapter"]
 
 
 def load_adapter(settings: Settings) -> AuthAdapter:

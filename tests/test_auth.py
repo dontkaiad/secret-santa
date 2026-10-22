@@ -59,11 +59,17 @@ def test_dev_adapter_requires_flag():
 
 
 def test_dev_adapter_header():
-    a = DevAdapter(Settings(allow_dev_auth=True))
+    a = DevAdapter(Settings(allow_dev_auth=True, dev_participants=[1002]))
     assert a.get_tg_id(req(headers={"x-user-id": "1002"})) == 1002
     assert a.get_tg_id(req(headers={"x-user-id": "nope"})) is None
     assert a.get_tg_id(req()) is None
+
+
+def test_dev_adapter_roster_is_the_access_list():
+    a = DevAdapter(Settings(allow_dev_auth=True, dev_participants=[1002, 1003]))
+    assert [p.tg_id for p in a.list_participants()] == [1002, 1003]
     assert a.has_access(1002) is True
+    assert a.has_access(1004) is False
 
 
 # --- loader ---------------------------------------------------------------
@@ -136,7 +142,14 @@ def test_display_name(adapter):
     assert adapter.get_display_name(1005) is None
 
 
-def test_list_candidates_only_approved_for_app(adapter):
-    ids = [c.tg_id for c in adapter.list_candidates()]
-    assert ids == [1001, 1005]
-    assert adapter.list_candidates()[0].name == "Участник A"
+def test_list_participants_only_approved_for_app(adapter):
+    participants = adapter.list_participants()
+    assert [p.tg_id for p in participants] == [1001, 1005]
+    assert participants[0].name == "Участник A"
+    assert participants[1].name is None
+
+
+def test_has_access_matches_roster(adapter):
+    roster = {p.tg_id for p in adapter.list_participants()}
+    for tg_id in (1001, 1002, 1003, 1004, 1005, 9999):
+        assert adapter.has_access(tg_id) == (tg_id in roster)

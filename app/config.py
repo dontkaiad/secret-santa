@@ -14,11 +14,15 @@ def _csv(raw: str) -> List[str]:
     return [p.strip() for p in raw.split(",") if p.strip()]
 
 
-def parse_admin_ids(raw: str) -> List[int]:
+def parse_id_list(raw: str, name: str) -> List[int]:
     try:
         return [int(p) for p in _csv(raw)]
     except ValueError:
-        raise ConfigError("ADMIN_TG_IDS must be comma-separated integers")
+        raise ConfigError(f"{name} must be comma-separated integers")
+
+
+def parse_admin_ids(raw: str) -> List[int]:
+    return parse_id_list(raw, "ADMIN_TG_IDS")
 
 
 def parse_pinned_pairs(raw: str) -> List[Tuple[int, int]]:
@@ -47,6 +51,7 @@ class Settings:
     session_secret: str = ""
     login_url: str = ""
     allow_dev_auth: bool = False
+    dev_participants: List[int] = field(default_factory=list)
     admin_tg_ids: List[int] = field(default_factory=list)
     notify_bot_token: str = ""
     event_name: str = ""
@@ -70,6 +75,7 @@ def load_settings(env: Optional[Mapping[str, str]] = None) -> Settings:
         session_secret=get("SESSION_SECRET"),
         login_url=get("LOGIN_URL"),
         allow_dev_auth=get("ALLOW_DEV_AUTH").lower() in ("1", "true", "yes"),
+        dev_participants=parse_id_list(get("DEV_PARTICIPANTS"), "DEV_PARTICIPANTS"),
         admin_tg_ids=parse_admin_ids(get("ADMIN_TG_IDS")),
         notify_bot_token=get("NOTIFY_BOT_TOKEN"),
         event_name=get("EVENT_NAME"),

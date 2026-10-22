@@ -14,7 +14,7 @@ import psycopg
 from itsdangerous import URLSafeTimedSerializer
 from psycopg.rows import dict_row
 
-from app.auth.base import Candidate
+from app.auth.base import Participant
 from app.config import Settings
 
 SESSION_COOKIE = "hl_session"
@@ -66,7 +66,7 @@ class HeylarkAdapter:
             ).fetchone()
         return (row["display_name"] or None) if row else None
 
-    def list_candidates(self) -> List[Candidate]:
+    def list_participants(self) -> List[Participant]:
         with self._connect() as conn:
             rows = conn.execute(
                 "SELECT g.tg_id, p.display_name FROM grants g "
@@ -74,4 +74,4 @@ class HeylarkAdapter:
                 "WHERE g.app = %s AND g.status = 'approved' ORDER BY g.tg_id",
                 (self._app,),
             ).fetchall()
-        return [Candidate(tg_id=r["tg_id"], name=r["display_name"] or None) for r in rows]
+        return [Participant(tg_id=r["tg_id"], name=r["display_name"] or None) for r in rows]

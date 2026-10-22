@@ -36,6 +36,12 @@ def test_pinned_pairs_hidden_from_repr():
     assert "111" not in repr(s)
 
 
+def test_dev_participants_parsed():
+    assert load_settings({"DEV_PARTICIPANTS": "1001,1002"}).dev_participants == [1001, 1002]
+    with pytest.raises(ConfigError):
+        load_settings({"DEV_PARTICIPANTS": "x"})
+
+
 def test_allow_dev_auth_flag():
     assert load_settings({}).allow_dev_auth is False
     assert load_settings({"ALLOW_DEV_AUTH": "true"}).allow_dev_auth is True
