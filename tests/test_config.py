@@ -1,6 +1,11 @@
+import logging
+from datetime import datetime, timedelta, timezone
+
 import pytest
 
-from app.config import ConfigError, load_settings, parse_pinned_pairs
+from app.config import (
+    ConfigError, load_settings, parse_moment, parse_pinned_pairs, warn_about_settings,
+)
 
 
 def test_defaults_when_env_empty():
@@ -45,3 +50,64 @@ def test_dev_participants_parsed():
 def test_allow_dev_auth_flag():
     assert load_settings({}).allow_dev_auth is False
     assert load_settings({"ALLOW_DEV_AUTH": "true"}).allow_dev_auth is True
+
+
+# --- timeline ---------------------------------------------------------------
+
+def test_moment_with_offset_is_converted_to_utc():
+    m = parse_moment("2027-01-01T12:00:00+03:00", "X")
+    assert m == datetime(2027, 1, 1, 9, 0, tzinfo=timezone.utc)
+    assert m.utcoffset() == timedelta(0)
+
+
+def test_moment_z_suffix():
+    assert parse_moment("2027-01-01T12:00:00Z", "X") == datetime(2027, 1, 1, 12, tzinfo=timezone.utc)
+
+
+def test_moment_empty_is_none():
+    assert parse_moment("", "X") is None
+
+
+@pytest.mark.parametrize("raw", ["2027-01-01T12:00:00", "2027-01-01", "tomorrow"])
+def test_moment_without_zone_or_garbage_rejected(raw):
+    with pytest.raises(ConfigError) as exc:
+        parse_moment(raw, "PROFILES_LOCK_AT")
+    assert "PROFILES_LOCK_AT" in str(exc.value)
+
+
+def test_timeline_settings_loaded():
+    s = load_settings({
+        "PROFILES_LOCK_AT": "2026-12-01T12:00:00Z",
+        "DRAW_AT": "2026-12-02T12:00:00Z",
+        "GIFT_DEADLINE": "2026-12-20T12:00:00Z",
+    })
+    assert s.profiles_lock_at.day == 1 and s.draw_at.day == 2 and s.gift_deadline.day == 20
+
+
+def test_reminder_hours_default_and_validation():
+    assert load_settings({}).reminder_hours_before_lock == 48
+    assert load_settings({"REMINDER_HOURS_BEFORE_LOCK": "24"}).reminder_hours_before_lock == 24
+    for bad in ("x", "-1"):
+        with pytest.raises(ConfigError):
+            load_settings({"REMINDER_HOURS_BEFORE_LOCK": bad})
+
+
+def test_auto_draw_off_by_default_and_refused_when_enabled():
+    assert load_settings({}).auto_draw is False
+    assert load_settings({"AUTO_DRAW": "false"}).auto_draw is False
+    with pytest.raises(ConfigError):
+        load_settings({"AUTO_DRAW": "true"})
+
+
+def test_warning_when_lock_not_set(caplog):
+    log = logging.getLogger("test.config")
+    with caplog.at_level(logging.WARNING, logger="test.config"):
+        warn_about_settings(load_settings({}), log)
+    assert "PROFILES_LOCK_AT" in caplog.text
+
+
+def test_no_warning_when_lock_set(caplog):
+    log = logging.getLogger("test.config")
+    with caplog.at_level(logging.WARNING, logger="test.config"):
+        warn_about_settings(load_settings({"PROFILES_LOCK_AT": "2026-12-01T12:00:00Z"}), log)
+    assert caplog.text == ""

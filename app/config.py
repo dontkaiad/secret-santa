@@ -1,9 +1,14 @@
 """Application settings. Everything comes from environment variables."""
 from __future__ import annotations
 
+import logging
 import os
 from dataclasses import dataclass, field
+from datetime import datetime, timezone
 from typing import List, Mapping, Optional, Tuple
+
+
+_TRUE = ("1", "true", "yes")
 
 
 class ConfigError(ValueError):
@@ -19,6 +24,23 @@ def parse_id_list(raw: str, name: str) -> List[int]:
         return [int(p) for p in _csv(raw)]
     except ValueError:
         raise ConfigError(f"{name} must be comma-separated integers")
+
+
+def parse_moment(raw: str, name: str) -> Optional[datetime]:
+    """Parse an ISO 8601 timestamp that carries a timezone; return it in UTC.
+
+    Empty means "not set". A timestamp without a zone is rejected: it would be
+    ambiguous between the server's and the organizer's timezone.
+    """
+    if not raw:
+        return None
+    try:
+        moment = datetime.fromisoformat(raw[:-1] + "+00:00" if raw.endswith("Z") else raw)
+    except ValueError:
+        raise ConfigError(f"{name} must be an ISO 8601 timestamp, e.g. 2027-01-01T12:00:00+03:00")
+    if moment.tzinfo is None or moment.utcoffset() is None:
+        raise ConfigError(f"{name} must include a timezone offset, e.g. +03:00 or Z")
+    return moment.astimezone(timezone.utc)
 
 
 def parse_admin_ids(raw: str) -> List[int]:
@@ -57,8 +79,40 @@ class Settings:
     event_name: str = ""
     site_url: str = ""
     budget: str = ""
-    deadline: str = ""
+    # All moments are timezone-aware, in UTC. None means "not set".
+    profiles_lock_at: Optional[datetime] = None
+    draw_at: Optional[datetime] = None
+    gift_deadline: Optional[datetime] = None
+    reminder_hours_before_lock: int = 48
+    auto_draw: bool = False
     pinned_pairs: List[Tuple[int, int]] = field(default_factory=list, repr=False)
+
+
+def _parse_hours(raw: str) -> int:
+    if not raw:
+        return 48
+    try:
+        hours = int(raw)
+    except ValueError:
+        raise ConfigError("REMINDER_HOURS_BEFORE_LOCK must be a non-negative integer")
+    if hours < 0:
+        raise ConfigError("REMINDER_HOURS_BEFORE_LOCK must be a non-negative integer")
+    return hours
+
+
+def _parse_auto_draw(raw: str) -> bool:
+    if raw.lower() in _TRUE:
+        raise ConfigError("AUTO_DRAW is not implemented yet; leave it false")
+    return False
+
+
+def warn_about_settings(settings: Settings, log: logging.Logger) -> None:
+    """Log configuration that is legal but risky. Called once at startup."""
+    if settings.profiles_lock_at is None:
+        log.warning(
+            "PROFILES_LOCK_AT is not set: cards never lock and the draw can be run at any "
+            "time. Set it in production."
+        )
 
 
 def load_settings(env: Optional[Mapping[str, str]] = None) -> Settings:
@@ -74,13 +128,17 @@ def load_settings(env: Optional[Mapping[str, str]] = None) -> Settings:
         auth_app_name=get("AUTH_APP_NAME"),
         session_secret=get("SESSION_SECRET"),
         login_url=get("LOGIN_URL"),
-        allow_dev_auth=get("ALLOW_DEV_AUTH").lower() in ("1", "true", "yes"),
+        allow_dev_auth=get("ALLOW_DEV_AUTH").lower() in _TRUE,
         dev_participants=parse_id_list(get("DEV_PARTICIPANTS"), "DEV_PARTICIPANTS"),
         admin_tg_ids=parse_admin_ids(get("ADMIN_TG_IDS")),
         notify_bot_token=get("NOTIFY_BOT_TOKEN"),
         event_name=get("EVENT_NAME"),
         site_url=get("SITE_URL"),
         budget=get("BUDGET"),
-        deadline=get("DEADLINE"),
+        profiles_lock_at=parse_moment(get("PROFILES_LOCK_AT"), "PROFILES_LOCK_AT"),
+        draw_at=parse_moment(get("DRAW_AT"), "DRAW_AT"),
+        gift_deadline=parse_moment(get("GIFT_DEADLINE"), "GIFT_DEADLINE"),
+        reminder_hours_before_lock=_parse_hours(get("REMINDER_HOURS_BEFORE_LOCK")),
+        auto_draw=_parse_auto_draw(get("AUTO_DRAW")),
         pinned_pairs=parse_pinned_pairs(get("SANTA_PINNED_PAIRS")),
     )
