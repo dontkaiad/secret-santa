@@ -612,3 +612,100 @@ def test_state_after_the_draw_still_has_no_pairs_and_no_admin_data(world):
     # the same plain participant gets nothing from the organizer's endpoints
     for method, path in (("GET", "/api/admin/status"), ("POST", "/api/admin/draw"), ("POST", "/api/admin/reset")):
         assert world.call(method, path, 1002).status_code == 403
+
+
+# --- the organizer's edit touches only the fields it names ------------------------------------
+
+def _card(world, tg_id):
+    """Every stored column of a card, as bytes, so 'unchanged' means byte for byte."""
+    from app.cards import CARD_FIELDS
+    world.db.rollback()
+    row = world.db.execute("SELECT * FROM profiles WHERE tg_id = %s", (tg_id,)).fetchone()
+    return {f: row[f].encode("utf-8") for f in CARD_FIELDS}, row["updated_at"]
+
+
+FULL = {"name": "Борис Б.", "likes": "чай, книги\nи ещё", "dislikes": "лакрица  ", "addr_fio": "Имя Фамилия",
+        "addr_country": "Страна", "addr_city": "Город", "addr_zip": "000 111", "addr_line": "ул. Тестовая, 1\nкв. 2",
+        "addr_phone": "+0 (00) 000"}
+
+
+@pytest.fixture()
+def full_card(world):
+    r = world.call("PUT", "/api/me", 1002, json=FULL)
+    assert r.status_code == 200, r.text
+    return world
+
+
+@pytest.mark.parametrize("field", list(FULL))
+def test_editing_one_field_leaves_every_other_field_byte_for_byte(full_card, field):
+    world = full_card
+    before, _ = _card(world, 1002)
+    r = world.call("PUT", "/api/admin/profiles/1002", ADMIN, json={"confirm": True, field: "новое значение"})
+    assert r.json() == {"updated_fields": [field]}
+    after, _ = _card(world, 1002)
+    assert after[field] == "новое значение".encode()
+    assert {f: v for f, v in after.items() if f != field} == {f: v for f, v in before.items() if f != field}
+
+
+def test_editing_the_address_leaves_name_likes_and_dislikes_alone(full_card):
+    world = full_card
+    before, _ = _card(world, 1002)
+    address = {"addr_fio": "Другой Человек", "addr_country": "Другая", "addr_city": "Другой", "addr_zip": "9",
+               "addr_line": "иная улица", "addr_phone": "+9"}
+    r = world.call("PUT", "/api/admin/profiles/1002", ADMIN, json={"confirm": True, **address})
+    assert sorted(r.json()["updated_fields"]) == sorted(address)
+    after, _ = _card(world, 1002)
+    for f in ("name", "likes", "dislikes"):
+        assert after[f] == before[f] == FULL[f].strip().encode()          # stored trimmed, then never touched
+    assert all(after[f] == v.encode() for f, v in address.items())
+
+
+def test_the_same_value_again_changes_nothing_not_even_the_timestamp_or_the_log(full_card):
+    world = full_card
+    assert world.call("PUT", "/api/admin/profiles/1002", ADMIN,
+                      json={"confirm": True, "addr_city": "Новый"}).json() == {"updated_fields": ["addr_city"]}
+    before, stamp = _card(world, 1002)
+    logged = world.scalar("SELECT count(*) FROM admin_audit")
+    for _ in range(2):
+        r = world.call("PUT", "/api/admin/profiles/1002", ADMIN, json={"confirm": True, "addr_city": "Новый"})
+        assert r.json() == {"updated_fields": []}
+    after, stamp_after = _card(world, 1002)
+    assert after == before and stamp_after == stamp
+    assert world.scalar("SELECT count(*) FROM admin_audit") == logged
+
+
+def test_a_field_that_is_not_sent_is_never_empty_and_null_means_not_sent(full_card):
+    world = full_card
+    before, _ = _card(world, 1002)
+    r = world.call("PUT", "/api/admin/profiles/1002", ADMIN,
+                   json={"confirm": True, "name": "Только имя", "likes": None, "addr_line": None})
+    assert r.json() == {"updated_fields": ["name"]}
+    after, _ = _card(world, 1002)
+    assert after["likes"] == before["likes"] and after["addr_line"] == before["addr_line"]
+    # nothing named at all is refused, it does not "clear everything"
+    assert world.call("PUT", "/api/admin/profiles/1002", ADMIN,
+                      json={"confirm": True, "likes": None}).json() == {"error": "no_fields"}
+    assert _card(world, 1002)[0]["likes"] == before["likes"]
+
+
+def test_a_field_sent_empty_on_purpose_is_cleared_and_only_that_one(full_card):
+    world = full_card
+    before, _ = _card(world, 1002)
+    r = world.call("PUT", "/api/admin/profiles/1002", ADMIN, json={"confirm": True, "dislikes": ""})
+    assert r.json() == {"updated_fields": ["dislikes"]}
+    after, _ = _card(world, 1002)
+    assert after["dislikes"] == b""
+    assert {f: v for f, v in after.items() if f != "dislikes"} == {f: v for f, v in before.items() if f != "dislikes"}
+    # clearing it again is a no-op
+    assert world.call("PUT", "/api/admin/profiles/1002", ADMIN,
+                      json={"confirm": True, "dislikes": ""}).json() == {"updated_fields": []}
+
+
+def test_the_audit_and_the_answer_hold_field_names_never_values(full_card):
+    world = full_card
+    r = world.call("PUT", "/api/admin/profiles/1002", ADMIN,
+                   json={"confirm": True, "likes": "СЕКРЕТНОЕ-ЗНАЧЕНИЕ", "addr_phone": ""})
+    assert r.json() == {"updated_fields": ["likes", "addr_phone"]}
+    assert "СЕКРЕТНОЕ" not in r.text
+    detail = world.scalar("SELECT detail FROM admin_audit ORDER BY id DESC LIMIT 1")
+    assert detail == "likes,addr_phone" and "СЕКРЕТНОЕ" not in detail

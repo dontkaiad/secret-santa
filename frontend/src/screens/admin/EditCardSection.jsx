@@ -12,6 +12,7 @@ const EMPTY = Object.fromEntries(FIELD_KEYS.map((k) => [k, '']));
 export default function EditCardSection({ api, status, reload }) {
   const [who, setWho] = useState('');                  // index into status.participants
   const [values, setValues] = useState(EMPTY);
+  const [cleared, setCleared] = useState({});          // fields the organizer chose to wipe on purpose
   const [confirmed, setConfirmed] = useState(false);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState(null);
@@ -19,8 +20,13 @@ export default function EditCardSection({ api, status, reload }) {
   const people = status.participants || [];
   const limits = status.limits || {};
 
-  const filled = Object.fromEntries(FIELD_KEYS.filter((k) => values[k].trim() !== '').map((k) => [k, values[k]]));
-  const canApply = who !== '' && confirmed && Object.keys(filled).length > 0 && !busy;
+  // Only what was touched goes out. A field left empty is NOT sent (it is not "empty"); a field
+  // is sent as "" only when its "clear" box is ticked.
+  const changes = {
+    ...Object.fromEntries(FIELD_KEYS.filter((k) => !cleared[k] && values[k].trim() !== '').map((k) => [k, values[k]])),
+    ...Object.fromEntries(FIELD_KEYS.filter((k) => cleared[k]).map((k) => [k, ''])),
+  };
+  const canApply = who !== '' && confirmed && Object.keys(changes).length > 0 && !busy;
 
   const apply = async (event) => {
     event.preventDefault();
@@ -30,10 +36,11 @@ export default function EditCardSection({ api, status, reload }) {
     setMessage(null);
     try {
       const target = people[Number(who)];
-      const result = await api.put(`/api/admin/profiles/${target.id}`, { confirm: true, ...filled });
+      const result = await api.put(`/api/admin/profiles/${target.id}`, { confirm: true, ...changes });
       const names = (result.updated_fields || []).map((k) => TEXT.card.labels[k] || k);
       setMessage({ ok: true, text: names.length ? E.changed(names.join(', ')) : E.nothing });
       setValues(EMPTY);                                 // typed values never stay on the page
+      setCleared({});
       setConfirmed(false);
       reload();
     } catch (error) {
@@ -57,9 +64,20 @@ export default function EditCardSection({ api, status, reload }) {
           </select>
         </div>
         {FIELD_KEYS.map((key) => (
-          <Field key={key} label={TEXT.card.labels[key]} value={values[key]} limit={limits[key]}
-            multiline={['likes', 'dislikes', 'addr_line'].includes(key)} counter={['likes', 'dislikes', 'addr_line'].includes(key)}
-            autoComplete="off" onChange={(v) => { setValues((s) => ({ ...s, [key]: v })); setMessage(null); }} />
+          <div className="edit-field" key={key}>
+            <Field label={TEXT.card.labels[key]} value={values[key]} limit={limits[key]} readOnly={Boolean(cleared[key])}
+              multiline={['likes', 'dislikes', 'addr_line'].includes(key)} counter={['likes', 'dislikes', 'addr_line'].includes(key)}
+              autoComplete="off" onChange={(v) => { setValues((s) => ({ ...s, [key]: v })); setMessage(null); }} />
+            <label className="check clear">
+              <input type="checkbox" checked={Boolean(cleared[key])}
+                onChange={(e) => {
+                  setCleared((c) => ({ ...c, [key]: e.target.checked }));
+                  if (e.target.checked) setValues((s) => ({ ...s, [key]: '' }));
+                  setMessage(null);
+                }} />
+              <span>{E.clear(TEXT.card.labels[key])}</span>
+            </label>
+          </div>
         ))}
         <label className="check">
           <input type="checkbox" checked={confirmed} onChange={(e) => setConfirmed(e.target.checked)} />

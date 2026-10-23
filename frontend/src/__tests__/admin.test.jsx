@@ -419,6 +419,62 @@ describe('Admin: correcting a card (write-only)', () => {
     expect(await screen.findByText('Изменено: Люблю, Индекс')).toBeInTheDocument();
   });
 
+  it('sends only the fields that were touched: never the empty ones, never the old values', async () => {
+    const api = makeApi(DRAWN, { '/api/admin/profiles/1003': async () => ({ updated_fields: ['addr_city'] }) });
+    render(<Admin state={STATE} api={api} />);
+    await screen.findByRole('button', { name: 'Применить' });
+    await pick('Вера');
+    await types(screen.getByLabelText('Город'), 'Новый город');
+    await userEvent.click(screen.getByLabelText(/Я понимаю/));
+    await userEvent.click(screen.getByRole('button', { name: 'Применить' }));
+    const [, body] = api.put.mock.calls[0];
+    expect(body).toEqual({ confirm: true, addr_city: 'Новый город' });
+    for (const untouched of ['name', 'likes', 'dislikes', 'addr_fio', 'addr_country', 'addr_zip', 'addr_line', 'addr_phone']) {
+      expect(body).not.toHaveProperty(untouched);
+    }
+  });
+
+  it('a blank or whitespace-only field is not sent, it is not a clear', async () => {
+    const api = makeApi(DRAWN, { '/api/admin/profiles/1003': async () => ({ updated_fields: ['likes'] }) });
+    render(<Admin state={STATE} api={api} />);
+    await screen.findByRole('button', { name: 'Применить' });
+    await pick('Вера');
+    await types(screen.getByLabelText('Люблю', { exact: true }), SECRET);
+    await types(screen.getByLabelText('Не люблю', { exact: true }), '   ');
+    await userEvent.click(screen.getByLabelText(/Я понимаю/));
+    await userEvent.click(screen.getByRole('button', { name: 'Применить' }));
+    expect(api.put).toHaveBeenCalledWith('/api/admin/profiles/1003', { confirm: true, likes: SECRET });
+  });
+
+  it('wipes a field only when its clear box is ticked, and then sends exactly that field as empty', async () => {
+    const api = makeApi(DRAWN, { '/api/admin/profiles/1003': async () => ({ updated_fields: ['dislikes'] }) });
+    render(<Admin state={STATE} api={api} />);
+    const apply = await screen.findByRole('button', { name: 'Применить' });
+    await pick('Вера');
+    await userEvent.click(screen.getByLabelText(/Я понимаю/));
+    expect(apply).toBeDisabled();                                               // nothing touched yet
+    await userEvent.click(screen.getByLabelText('Очистить поле «Не люблю»'));
+    expect(screen.getByLabelText('Не люблю', { exact: true })).toHaveAttribute('readonly');
+    expect(apply).toBeEnabled();
+    await userEvent.click(apply);
+    expect(api.put).toHaveBeenCalledWith('/api/admin/profiles/1003', { confirm: true, dislikes: '' });
+    await screen.findByText('Изменено: Не люблю');
+    expect(screen.getByLabelText('Очистить поле «Не люблю»')).not.toBeChecked();   // the box does not stay ticked
+  });
+
+  it('un-ticking the clear box takes the field back out of the request', async () => {
+    const api = makeApi(DRAWN, { '/api/admin/profiles/1003': async () => ({ updated_fields: ['likes'] }) });
+    render(<Admin state={STATE} api={api} />);
+    await screen.findByRole('button', { name: 'Применить' });
+    await pick('Вера');
+    await userEvent.click(screen.getByLabelText('Очистить поле «Страна»'));
+    await userEvent.click(screen.getByLabelText('Очистить поле «Страна»'));
+    await types(screen.getByLabelText('Люблю', { exact: true }), SECRET);
+    await userEvent.click(screen.getByLabelText(/Я понимаю/));
+    await userEvent.click(screen.getByRole('button', { name: 'Применить' }));
+    expect(api.put).toHaveBeenCalledWith('/api/admin/profiles/1003', { confirm: true, likes: SECRET });
+  });
+
   it('keeps the typed values out of the page after saving', async () => {
     const api = makeApi(DRAWN, { '/api/admin/profiles/1003': async () => ({ updated_fields: ['likes'] }) });
     const { container } = render(<Admin state={STATE} api={api} />);
