@@ -45,7 +45,7 @@ export default function EditCardSection({ api, status, reload }) {
   };
 
   return (
-    <section className="panel cap">
+    <section className="panel cap admin-edit">
       <h2 className="display section-title">{E.title}</h2>
       <p className="muted small">{E.intro}</p>
       <form onSubmit={apply}>

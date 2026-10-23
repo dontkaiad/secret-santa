@@ -9,7 +9,7 @@ const ICON = {
 export default function PhaseBanner({ phase }) {
   const copy = TEXT.home.phases[phase] || TEXT.home.phases.collecting;
   return (
-    <section className={`panel cap lit phase phase-${phase}`}>
+    <section className={`panel cap lit phase hero phase-${phase}`}>
       <svg className="phase-icon" viewBox="0 0 24 24" width="30" height="30" aria-hidden="true">
         <path d={ICON[phase] || ICON.collecting} fill="none" stroke="currentColor" strokeWidth="1.6"
           strokeLinecap="round" strokeLinejoin="round" />

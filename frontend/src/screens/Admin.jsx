@@ -59,11 +59,11 @@ export default function Admin({ state, api = defaultApi, pollMs = 1500, pollTime
 
   const phaseTitle = TEXT.home.phases[status.phase]?.title || '';
   return (
-    <>
+    <div className="bento admin-grid">
       {!status.notifications_enabled ? <section className="notice warn" role="alert">{A.notificationsOff}</section> : null}
       {!state || !state.lock_at ? <section className="notice warn" role="alert">{A.noLock}</section> : null}
 
-      <section className="panel cap lit">
+      <section className="panel cap lit admin-head">
         <h2 className="display section-title">{A.title}</h2>
         <p className="phase-line"><strong>{phaseTitle}</strong></p>
         <p>{status.draw_done ? A.drawState.done : A.drawState.notYet}</p>
@@ -78,6 +78,6 @@ export default function Admin({ state, api = defaultApi, pollMs = 1500, pollTime
       <NotifySection api={api} status={status} reload={load} watch={watch} watching={watching} />
       <EditCardSection api={api} status={status} reload={load} />
       <ResetSection api={api} status={status} reload={load} />
-    </>
+    </div>
   );
 }

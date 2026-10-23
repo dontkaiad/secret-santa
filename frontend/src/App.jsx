@@ -82,7 +82,8 @@ export default function App({ api = defaultApi, redirect = goToLogin }) {
     body = (
       <>
         <header className="top">
-          <h1 className="display">{state.event_name || TEXT.appName}</h1>
+          <h1 className="display brand-title">{TEXT.appName}</h1>
+          {state.event_name ? <h2 className="display event-name">{state.event_name}</h2> : null}
         </header>
         <TabBar tabs={tabs} current={tab} onSelect={selectTab} />
         <main className={tab === 'home' || tab === 'card' ? 'content wide' : 'content'}>{screens[tab]}</main>

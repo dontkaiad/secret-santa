@@ -29,7 +29,7 @@ export default function NotifySection({ api, status, reload, watch, watching = f
 
   const nothing = status.undelivered_count === 0 && status.notifications_unconfirmed === 0;
   return (
-    <section className="panel cap">
+    <section className="panel cap admin-notify">
       <h2 className="display section-title">{N.title}</h2>
       {nothing ? <p className="muted">{N.none}</p> : <p>{N.count(status.undelivered_count)}</p>}
 

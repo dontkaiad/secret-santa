@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api as defaultApi } from '../api.js';
-import { missingParts, pickCard } from '../card.js';
+import { ADDRESS_KEYS, missingParts, pickCard } from '../card.js';
 import CardItem from '../components/CardItem.jsx';
 import { formatMoment } from '../format.js';
 import { explain, TEXT } from '../text.js';
@@ -93,41 +93,48 @@ export default function MyCard({ state, api = defaultApi, onDirtyChange = () => 
 
   const missing = missingParts(saved, L.labels, L.likesOrDislikes);
   const when = state && state.lock_at ? formatMoment(state.lock_at) : '';
+  const filled = (k) => (saved[k] || '').trim() !== '';
+  const steps = [
+    ['name', filled('name')],
+    ['likes', filled('likes') || filled('dislikes')],
+    ['address', ADDRESS_KEYS.every(filled)],
+  ];
   const item = (spec, title) => (
     <CardItem key={spec.id} id={spec.id} title={title} rows={spec.rows} fieldProps={spec.props}
       saved={saved} limits={limits} locked={locked} onSave={saveItem} onDirty={markDirty} />
   );
 
   return (
-    <>
+    <div className="bento card-grid">
+      <section className="panel cap lit card-head">
+        <h2 className="display section-title">{L.title}</h2>
+        <ol className="steps" aria-label={L.stepsAria}>
+          {steps.map(([key, done]) => (
+            <li key={key} className={done ? 'done' : ''}><i aria-hidden="true" />{L.steps[key]}</li>
+          ))}
+        </ol>
+        <p className={ready ? 'readiness ok' : 'readiness'}>
+          {missing.length === 0 ? L.ready : L.notReady(missing.join(', '))}
+        </p>
+      </section>
+
       {locked ? (
-        <section className="notice lock" role="status">
+        <section className="notice lock card-note" role="status">
           <strong>🔒 {L.lockedTitle}</strong>
           <p>{when ? L.lockedAt(when) : null} {L.lockedHelp}</p>
         </section>
       ) : (
-        <section className="notice hint">
+        <section className="notice hint card-note">
           <strong>{L.hintTitle}</strong>
           <p>{L.hint}</p>
         </section>
       )}
 
-      <div className="card-grid">
-        <section className="panel cap">
-          <h2 className="display section-title">{L.sectionAbout}</h2>
-          {ABOUT.map((spec) => item(spec, L.labels[spec.id]))}
-        </section>
-
-        <section className="panel cap">
-          <h2 className="display section-title">{L.sectionAddress}</h2>
-          <p className="muted small">{L.addressNote}</p>
-          {item(ADDRESS, L.addressTitle)}
-        </section>
+      {ABOUT.map((spec) => item(spec, L.labels[spec.id]))}
+      <div className="address-slot">
+        {item(ADDRESS, L.addressTitle)}
+        <p className="muted small address-note">{L.addressNote}</p>
       </div>
-
-      <p className={ready ? 'readiness ok' : 'readiness'}>
-        {missing.length === 0 ? L.ready : L.notReady(missing.join(', '))}
-      </p>
-    </>
+    </div>
   );
 }

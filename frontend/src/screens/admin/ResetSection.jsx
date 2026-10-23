@@ -34,7 +34,7 @@ export default function ResetSection({ api, status, reload }) {
     ) : null;
   }
   return (
-    <section className="panel danger-zone">
+    <section className="panel danger-zone admin-reset">
       <h2 className="display section-title">{R.title}</h2>
       <button type="button" className="btn ghost block" disabled={busy} onClick={() => setStep('warn')}>
         {R.button}

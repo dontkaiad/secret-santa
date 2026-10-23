@@ -29,3 +29,6 @@ frontend/dist/
 # local Claude Code settings (author/committer guard); never commit
 .claude/settings.local.json
 junit.xml
+
+# design mockups (not part of the app)
+frontend/_design/

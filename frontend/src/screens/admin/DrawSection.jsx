@@ -51,7 +51,7 @@ export default function DrawSection({ api, status, reload, watch }) {
   const why = status.draw_done ? D.alreadyDone : (!status.can_run_draw ? D.notYet : null);
 
   return (
-    <section className="panel cap">
+    <section className="panel cap admin-draw">
       <h2 className="display section-title">{D.title}</h2>
       <button type="button" className="btn block" disabled={!canRun} onClick={() => setStep('typing')}>
         {busy ? D.running : D.run}

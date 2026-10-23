@@ -99,21 +99,23 @@ export default function Giftee({ api = defaultApi }) {
 
   return (
     <>
-      <section className="panel cap lit">
-        <p className="muted small">{G.heading}</p>
-        <h2 className="display giftee-name">{data.name}</h2>
-
-        {data.card_ready ? null : <p className="notice warn" role="status">{G.notFilled}</p>}
+      <div className="bento giftee-grid">
+        <section className="panel cap lit hero reveal">
+          <p className="muted small">{G.heading}</p>
+          <h2 className="display giftee-name">{data.name}</h2>
+          {data.card_ready ? null : <p className="notice warn" role="status">{G.notFilled}</p>}
+          {!address && !data.card_ready ? <p className="muted small">{G.noAddress}</p> : null}
+        </section>
 
         {facts.map(([key, title, value]) => (
-          <div className="fact" key={key}>
+          <section className="panel fact fact-tile" key={key}>
             <h3>{title}</h3>
             <p className="pre">{value}</p>
-          </div>
+          </section>
         ))}
 
         {address ? (
-          <div className="fact">
+          <section className="panel fact address-tile">
             <h3>{G.address}</h3>
             <p className="pre address-block">{address}</p>
             <button type="button" className="btn ghost" onClick={doCopy}>{G.copy}</button>
@@ -125,33 +127,35 @@ export default function Giftee({ api = defaultApi }) {
                   value={address} aria-label={G.copyManualTitle} onFocus={(e) => e.target.select()} />
               </div>
             ) : null}
-          </div>
-        ) : data.card_ready ? null : <p className="muted small">{G.noAddress}</p>}
+          </section>
+        ) : null}
 
         {data.budget || data.gift_deadline ? (
-          <dl className="terms">
-            {data.budget ? (<><dt>{G.budget}</dt><dd>{data.budget}</dd></>) : null}
-            {data.gift_deadline ? (<><dt>{G.deadline}</dt><dd>{formatMoment(data.gift_deadline)}</dd></>) : null}
-          </dl>
+          <section className="panel terms-tile">
+            <dl className="terms">
+              {data.budget ? (<><dt>{G.budget}</dt><dd>{data.budget}</dd></>) : null}
+              {data.gift_deadline ? (<><dt>{G.deadline}</dt><dd>{formatMoment(data.gift_deadline)}</dd></>) : null}
+            </dl>
+          </section>
         ) : null}
-      </section>
 
-      <section className="panel cap center">
-        {isSent ? (
-          <>
-            <p className="sent-badge">{G.sent}</p>
-            {data.sent_at ? <p className="muted small">{G.sentAt(formatMoment(data.sent_at))}</p> : null}
-            <p>{G.sentThanks}</p>
-          </>
-        ) : (
-          <>
-            <button type="button" className="btn block" disabled={sending} onClick={() => setConfirming(true)}>
-              {sending ? G.sending : G.send}
-            </button>
-            <p className="status error" role="alert">{sendError}</p>
-          </>
-        )}
-      </section>
+        <section className="panel cap center cta-tile">
+          {isSent ? (
+            <>
+              <p className="sent-badge">{G.sent}</p>
+              {data.sent_at ? <p className="muted small">{G.sentAt(formatMoment(data.sent_at))}</p> : null}
+              <p>{G.sentThanks}</p>
+            </>
+          ) : (
+            <>
+              <button type="button" className="btn block" disabled={sending} onClick={() => setConfirming(true)}>
+                {sending ? G.sending : G.send}
+              </button>
+              <p className="status error" role="alert">{sendError}</p>
+            </>
+          )}
+        </section>
+      </div>
 
       {confirming ? (
         <ConfirmDialog
