@@ -60,7 +60,8 @@ def own_card(row: Dict, locked: bool) -> Dict:
 def state(request: Request, tg_id: int = Depends(current_user),
           settings: Settings = Depends(get_settings), now: datetime = Depends(get_now),
           conn: psycopg.Connection = Depends(get_conn)):
-    done = draw_done(conn)
+    settings_row = conn.execute("SELECT draw_done, drawn_at FROM settings WHERE id = 1").fetchone()
+    done = settings_row["draw_done"]
     roster = request.app.state.adapter.list_participants()
     cards = {r["tg_id"]: r for r in conn.execute(
         "SELECT * FROM profiles WHERE tg_id = ANY(%s)", ([p.tg_id for p in roster],))}
@@ -76,6 +77,8 @@ def state(request: Request, tg_id: int = Depends(current_user),
         "profiles_locked": profiles_locked(now, settings.profiles_lock_at),
         "lock_at": iso(settings.profiles_lock_at),
         "draw_at": iso(settings.draw_at),
+        # When the draw happened: a moment only, for every participant. Nothing about who got whom.
+        "drawn_at": iso(settings_row["drawn_at"]) if done else None,
         "gift_deadline": iso(settings.gift_deadline),
         "event_name": settings.event_name,
         "budget": settings.budget,

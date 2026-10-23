@@ -386,9 +386,12 @@ body.kb-open .tabbar { display: none; }
 .bento { display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px; align-items: stretch; }
 .bento > * { margin: 0; min-width: 0; }
 .home-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-.home-grid .hero, .home-grid .windows-tile, .home-grid .board-panel { grid-column: 1 / -1; }
+.home-grid .hero, .home-grid .windows-tile, .home-grid .board-panel, .home-grid .draw-tile { grid-column: 1 / -1; }
 .home-grid.facts-1 .fact-tile { grid-column: 1 / -1; }
 .fact-tile { padding: 16px 16px 18px; }
+.draw-tile { padding: 16px 18px 18px; }
+.draw-when { margin: 6px 0 0; color: var(--muted); overflow-wrap: anywhere; }
+.draw-tile.done .draw-when { color: var(--ink); }
 .hero .phase-text { max-width: 40ch; margin-left: auto; margin-right: auto; }
 
 /* ======================= desktop (from 1024px) =======================
@@ -430,6 +433,8 @@ body.kb-open .tabbar { display: none; }
   .home-grid .windows-tile { grid-column: span 4; }
   .home-grid.rows-2 .windows-tile { grid-row: span 2; }
   .home-grid.rows-3 .windows-tile { grid-row: span 3; }
+  .home-grid.rows-4 .windows-tile { grid-row: span 4; }
+  .home-grid .draw-tile { grid-column: span 8; }
   .windows-tile .people { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; margin-top: 18px; }
   .windows-tile .person { aspect-ratio: 1 / 1.1; }
   .home-grid .board-panel { grid-column: span 8; padding: 24px; }

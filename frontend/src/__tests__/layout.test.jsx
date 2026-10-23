@@ -17,12 +17,14 @@ const tiles = (container) => grid(container).querySelectorAll(':scope > section'
 
 describe('Home grid', () => {
   it.each([
-    ['title only', {}, 'rows-1', 'facts-0', 2],
-    ['with a clock', { draw_at: '2026-12-03T10:00:00Z' }, 'rows-2', 'facts-0', 3],
-    ['with facts, no clock', { budget: 'до 1500' }, 'rows-2', 'facts-1', 3],
-    ['clock and one fact', { draw_at: '2026-12-03T10:00:00Z', budget: 'до 1500' }, 'rows-3', 'facts-1', 4],
+    ['title and the draw tile', {}, 'rows-2', 'facts-0', 3],
+    ['with a clock', { draw_at: '2026-12-03T10:00:00Z' }, 'rows-3', 'facts-0', 4],
+    ['with facts, no clock', { budget: 'до 1500' }, 'rows-3', 'facts-1', 4],
+    ['clock and one fact', { draw_at: '2026-12-03T10:00:00Z', budget: 'до 1500' }, 'rows-4', 'facts-1', 5],
     ['clock and two facts', { draw_at: '2026-12-03T10:00:00Z', budget: 'до 1500', gift_deadline: '2026-12-20T09:00:00Z' },
-      'rows-3', 'facts-2', 5],
+      'rows-4', 'facts-2', 6],
+    ['after the draw: no clock', { phase: 'drawn', draw_at: '2026-12-03T10:00:00Z', drawn_at: '2026-12-03T10:05:00Z' },
+      'rows-2', 'facts-0', 3],
   ])('%s', (_, extra, rows, facts, count) => {
     const { container } = render(<Home state={{ ...HOME, ...extra }} />);
     expect(grid(container)).toHaveClass(rows, facts);

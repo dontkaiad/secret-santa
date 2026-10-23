@@ -40,6 +40,12 @@ export const TEXT = {
     windowsNote: (ready, total) => `Светятся окна с готовой карточкой: ${ready} из ${total}`,
     budget: 'Бюджет',
     deadline: 'Отправить до',
+    draw: {
+      pending: 'Жеребьёвка: ещё не проводилась',
+      done: 'Жеребьёвка: проведена',
+      planned: (when) => `Планируется: ${when}`,
+      noDate: 'Дата пока не назначена',
+    },
     readyCount: (ready, total) => `Карточки готовы у ${ready} из ${total}`,
     ready: 'карточка готова',
     notReady: 'ещё в пути',

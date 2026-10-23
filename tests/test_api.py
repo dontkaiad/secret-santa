@@ -141,8 +141,9 @@ def test_state_shape_and_no_card_contents(world):
     r = world.get("/api/state", 1002)
     assert r.status_code == 200
     body = r.json()
-    assert set(body) == {"now", "phase", "profiles_locked", "lock_at", "draw_at", "gift_deadline",
+    assert set(body) == {"now", "phase", "profiles_locked", "lock_at", "draw_at", "drawn_at", "gift_deadline",
                          "event_name", "budget", "is_admin", "participants"}
+    assert body["drawn_at"] is None
     assert body["now"] == "2026-12-01T10:00:00Z" and body["lock_at"] == "2026-12-01T12:00:00Z"
     assert body["phase"] == "collecting" and body["is_admin"] is False
     assert all(set(p) == {"name", "ready", "is_me"} for p in body["participants"])
@@ -565,3 +566,49 @@ def test_admin_responses_never_contain_pairs_or_other_cards(make_world):
     # nobody's id/pair is in the audit trail either
     for row in w.db.execute("SELECT detail FROM admin_audit"):
         assert not re.search(r"\d{4}:\d{4}", row["detail"])
+
+
+# --- the draw tile on the home screen: a status and two moments, for everybody ----------------
+
+def test_state_tells_every_participant_when_the_draw_happened(world):
+    world.fill()
+    assert world.get("/api/state", 1002).json()["drawn_at"] is None
+    world.draw()
+    for user in (1002, 1003, ADMIN):
+        body = world.get("/api/state", user).json()
+        assert body["phase"] == "drawn" and body["drawn_at"] == "2026-12-01T13:00:00Z"
+        assert body["draw_at"] == "2026-12-02T12:00:00Z"
+
+
+def test_the_draw_moment_is_stored_in_the_draw_transaction(world):
+    world.fill()
+    world.draw()
+    assert world.scalar("SELECT drawn_at FROM settings WHERE id = 1").strftime("%Y-%m-%dT%H:%M:%SZ") == "2026-12-01T13:00:00Z"
+    assert world.scalar("SELECT draw_done FROM settings WHERE id = 1") is True
+
+
+def test_reset_takes_the_draw_moment_back(world):
+    world.fill()
+    world.draw()
+    r = world.call("POST", "/api/admin/reset", ADMIN, json={"confirm": True})
+    assert r.status_code == 200, r.text
+    body = world.get("/api/state", 1002).json()
+    assert body["drawn_at"] is None and body["phase"] != "drawn"
+
+
+def test_state_after_the_draw_still_has_no_pairs_and_no_admin_data(world):
+    import re
+    world.fill()
+    world.draw()
+    pairs = world.pairs()
+    for user in (1002, ADMIN):
+        r = world.get("/api/state", user)
+        assert set(r.json()) == {"now", "phase", "profiles_locked", "lock_at", "draw_at", "drawn_at", "gift_deadline",
+                                 "event_name", "budget", "is_admin", "participants"}
+        assert all(set(p) == {"name", "ready", "is_me"} for p in r.json()["participants"])
+        assert not re.search(r"giver|receiver|assigned|incomplete|undelivered|notif", r.text)
+        for giver, receiver in pairs.items():
+            assert f"{giver}:{receiver}" not in r.text and str(giver) not in r.text and str(receiver) not in r.text
+    # the same plain participant gets nothing from the organizer's endpoints
+    for method, path in (("GET", "/api/admin/status"), ("POST", "/api/admin/draw"), ("POST", "/api/admin/reset")):
+        assert world.call(method, path, 1002).status_code == 403
