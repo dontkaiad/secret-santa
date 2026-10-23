@@ -11,7 +11,7 @@ const LOCK = 'M7 11V8a5 5 0 0 1 10 0v3M5 11h14v9H5zM12 15v2';
 // point into a form with its own Save / Cancel. Only this point's changed fields go
 // to the server. The draft lives here, so an error never loses what was typed and
 // the other points stay as they are.
-export default function CardItem({ id, title, rows, saved, limits, locked, fieldProps = {}, onSave, onDirty }) {
+export default function CardItem({ id, title, rows, saved, limits, locked, fieldProps = {}, note = '', onSave, onDirty }) {
   const keys = rows.flat();
   const [draft, setDraft] = useState(null);          // null: viewing
   const [status, setStatus] = useState({ kind: 'idle' });
@@ -80,7 +80,7 @@ export default function CardItem({ id, title, rows, saved, limits, locked, field
       {editing ? (
         <form onSubmit={(e) => { e.preventDefault(); if (dirty && !locked && !saving) save(); }}>
           {rows.map((row) => (row.length > 1
-            ? <div className="row2" key={row.join('-')}>{row.map(field)}</div>
+            ? <div className={`row${row.length}`} key={row.join('-')}>{row.map(field)}</div>
             : field(row[0])))}
           <div className="item-actions">
             {locked ? null : (
@@ -101,6 +101,8 @@ export default function CardItem({ id, title, rows, saved, limits, locked, field
           ))}
         </dl>
       )}
+
+      {note ? <p className="muted small item-note">{note}</p> : null}
 
       <p className={`status ${status.kind}`} role="status" aria-live="polite">
         {status.kind === 'saved' ? L.saved : null}

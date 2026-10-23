@@ -118,7 +118,7 @@ describe('the whole app under a strict CSP', () => {
     const api = { get: async () => ({ ...BASE, draw_at: '2026-12-03T10:00:00Z', is_admin: true,
       participants: [{ name: 'Анна', ready: true, is_me: true }] }) };
     const { container } = render(<App api={api} />);
-    await screen.findByRole('heading', { name: 'Зимний обмен' });
+    await screen.findByText('Зимний обмен');
     expect(container.querySelectorAll('[style]')).toHaveLength(0);
   });
 });

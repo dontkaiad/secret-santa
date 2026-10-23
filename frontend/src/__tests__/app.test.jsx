@@ -41,7 +41,7 @@ describe('App shell', () => {
 
   it('renders the event name from the server and hides the admin tab for non-admins', async () => {
     render(<App api={fakeApi(async () => STATE)} />);
-    expect(await screen.findByRole('heading', { name: 'Зимний обмен' })).toBeInTheDocument();
+    expect(await screen.findByText('Зимний обмен')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Главная' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Админка' })).toBeNull();
     expect(document.title).toContain('Зимний обмен');

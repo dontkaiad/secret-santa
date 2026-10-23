@@ -99,7 +99,7 @@ export default function Giftee({ api = defaultApi }) {
 
   return (
     <>
-      <div className="bento giftee-grid">
+      <div className={`bento giftee-grid facts-${facts.length}${address ? '' : ' no-address'}`}>
         <section className="panel cap lit hero reveal">
           <p className="muted small">{G.heading}</p>
           <h2 className="display giftee-name">{data.name}</h2>
@@ -130,31 +130,33 @@ export default function Giftee({ api = defaultApi }) {
           </section>
         ) : null}
 
-        {data.budget || data.gift_deadline ? (
-          <section className="panel terms-tile">
-            <dl className="terms">
-              {data.budget ? (<><dt>{G.budget}</dt><dd>{data.budget}</dd></>) : null}
-              {data.gift_deadline ? (<><dt>{G.deadline}</dt><dd>{formatMoment(data.gift_deadline)}</dd></>) : null}
-            </dl>
-          </section>
-        ) : null}
+        <div className="side-stack">
+          {data.budget || data.gift_deadline ? (
+            <section className="panel terms-tile">
+              <dl className="terms">
+                {data.budget ? (<><dt>{G.budget}</dt><dd>{data.budget}</dd></>) : null}
+                {data.gift_deadline ? (<><dt>{G.deadline}</dt><dd>{formatMoment(data.gift_deadline)}</dd></>) : null}
+              </dl>
+            </section>
+          ) : null}
 
-        <section className="panel cap center cta-tile">
-          {isSent ? (
-            <>
-              <p className="sent-badge">{G.sent}</p>
-              {data.sent_at ? <p className="muted small">{G.sentAt(formatMoment(data.sent_at))}</p> : null}
-              <p>{G.sentThanks}</p>
-            </>
-          ) : (
-            <>
-              <button type="button" className="btn block" disabled={sending} onClick={() => setConfirming(true)}>
-                {sending ? G.sending : G.send}
-              </button>
-              <p className="status error" role="alert">{sendError}</p>
-            </>
-          )}
-        </section>
+          <section className="panel cap center cta-tile">
+            {isSent ? (
+              <>
+                <p className="sent-badge">{G.sent}</p>
+                {data.sent_at ? <p className="muted small">{G.sentAt(formatMoment(data.sent_at))}</p> : null}
+                <p>{G.sentThanks}</p>
+              </>
+            ) : (
+              <>
+                <button type="button" className="btn block" disabled={sending} onClick={() => setConfirming(true)}>
+                  {sending ? G.sending : G.send}
+                </button>
+                <p className="status error" role="alert">{sendError}</p>
+              </>
+            )}
+          </section>
+        </div>
       </div>
 
       {confirming ? (

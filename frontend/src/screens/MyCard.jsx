@@ -14,10 +14,10 @@ const ABOUT = [
 ];
 const ADDRESS = {
   id: 'address',
-  rows: [['addr_fio'], ['addr_country'], ['addr_city', 'addr_zip'], ['addr_line'], ['addr_phone']],
+  rows: [['addr_fio'], ['addr_country', 'addr_city', 'addr_zip'], ['addr_line'], ['addr_phone']],
   props: {
     addr_fio: { autoComplete: 'name' },
-    addr_country: { autoComplete: 'country-name' },
+    addr_country: { autoComplete: 'country-name', className: 'grow' },
     addr_city: { autoComplete: 'address-level2', className: 'grow' },
     addr_zip: { autoComplete: 'postal-code', className: 'narrow' },
     addr_line: { multiline: true, counter: true, autoComplete: 'street-address' },
@@ -99,8 +99,8 @@ export default function MyCard({ state, api = defaultApi, onDirtyChange = () => 
     ['likes', filled('likes') || filled('dislikes')],
     ['address', ADDRESS_KEYS.every(filled)],
   ];
-  const item = (spec, title) => (
-    <CardItem key={spec.id} id={spec.id} title={title} rows={spec.rows} fieldProps={spec.props}
+  const item = (spec, title, note = '') => (
+    <CardItem key={spec.id} id={spec.id} title={title} rows={spec.rows} fieldProps={spec.props} note={note}
       saved={saved} limits={limits} locked={locked} onSave={saveItem} onDirty={markDirty} />
   );
 
@@ -130,10 +130,9 @@ export default function MyCard({ state, api = defaultApi, onDirtyChange = () => 
         </section>
       )}
 
-      {ABOUT.map((spec) => item(spec, L.labels[spec.id]))}
-      <div className="address-slot">
-        {item(ADDRESS, L.addressTitle)}
-        <p className="muted small address-note">{L.addressNote}</p>
+      <div className="card-cols">
+        <div className="card-stack">{ABOUT.map((spec) => item(spec, L.labels[spec.id]))}</div>
+        {item(ADDRESS, L.addressTitle, L.addressNote)}
       </div>
     </div>
   );
