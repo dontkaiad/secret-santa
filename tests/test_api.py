@@ -434,8 +434,8 @@ def test_invalid_pinned_error_has_no_ids(make_world):
     w.fill()
     w.clock.now = AFTER_LOCK
     r = w.call("POST", "/api/admin/draw", ADMIN, json={})
-    assert r.status_code == 422 and r.json()["error"] == "invalid_pinned"
-    assert "4242" not in r.text and "1001" not in r.text
+    assert r.status_code == 422 and r.json()["error"] == "invalid_settings"
+    assert "4242" not in r.text and "1001" not in r.text and "pin" not in r.text.lower()
 
 
 def test_pinned_pair_is_honoured_but_never_shown(make_world):

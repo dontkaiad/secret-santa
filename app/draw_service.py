@@ -18,7 +18,8 @@ from app import audit
 from app.auth.base import Participant
 from app.cards import NO_NAME, profile_complete
 from app.draw import (
-    ALREADY_DONE, INCOMPLETE_CARDS, TOO_EARLY, WRITE_FAILED, DrawError, Pair, make_pairs,
+    ALREADY_DONE, INCOMPLETE_CARDS, INVALID_RESULT, TOO_EARLY, WRITE_FAILED, DrawError, Pair, check_pairs,
+    make_pairs,
 )
 from app.phases import can_run_draw
 
@@ -36,6 +37,16 @@ def _write_draw(conn: psycopg.Connection, pairs: Sequence[Pair], now: datetime) 
     with conn.cursor() as cur:
         cur.executemany("INSERT INTO draw (giver_tg_id, receiver_tg_id) VALUES (%s, %s)", pairs)
     conn.execute("UPDATE settings SET draw_done = true, drawn_at = %s WHERE id = 1", (now,))
+
+
+def _refuse_swaps_in_the_table(conn: psycopg.Connection) -> None:
+    """Last look, inside the transaction and before the commit, at what was actually written:
+    nobody gives to someone who gives back. A hit rolls the whole draw back; nothing is logged."""
+    swap = conn.execute(
+        "SELECT 1 FROM draw a JOIN draw b ON a.giver_tg_id = b.receiver_tg_id "
+        "AND a.receiver_tg_id = b.giver_tg_id LIMIT 1").fetchone()
+    if swap is not None:
+        raise DrawError(INVALID_RESULT)
 
 
 def _write_audit(conn: psycopg.Connection, admin_tg_id: int, action: str, detail: str) -> None:
@@ -72,6 +83,8 @@ def run_draw(
             raise DrawError(TOO_EARLY)
 
         pairs = make_pairs(ids, pinned, rng)
+        if not check_pairs(pairs, ids):                 # a second opinion before anything is written
+            raise DrawError(INVALID_RESULT)
 
         cards = {
             r["tg_id"]: r
@@ -88,6 +101,7 @@ def run_draw(
         failed = False
         try:
             _write_draw(conn, pairs, now)
+            _refuse_swaps_in_the_table(conn)
             _write_audit(
                 conn, admin_tg_id,
                 "draw_force" if incomplete else "draw",

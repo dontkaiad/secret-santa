@@ -13,6 +13,8 @@ ROSTER = [1001, 1002, 1003, 1004, 1005]
 
 def assert_valid(pairs, roster):
     assert all(g != r for g, r in pairs), "someone gives to themselves"
+    given = dict(pairs)
+    assert all(given[r] != g for g, r in pairs), "two people give to each other"
     assert sorted(g for g, _ in pairs) == sorted(roster), "every giver exactly once"
     assert sorted(r for _, r in pairs) == sorted(roster), "every receiver exactly once"
 
@@ -58,11 +60,11 @@ def test_fully_pinned_roster():
     assert make_pairs([1001, 1002, 1003], pinned) == pinned
 
 
-def test_remaining_two_that_must_swap():
-    # 1003 -> 1004 and 1004 -> 1003 are pinned; 1001 and 1002 can only swap.
-    for _ in range(50):
-        pairs = make_pairs([1001, 1002, 1003, 1004], [(1003, 1004), (1004, 1003)])
-        assert (1001, 1002) in pairs and (1002, 1001) in pairs
+def test_remaining_two_that_would_have_to_swap_is_no_solution():
+    # 1003 -> 1004 -> 1005 -> 1003 is pinned; 1001 and 1002 could only swap with each other.
+    with pytest.raises(DrawError) as exc:
+        make_pairs([1001, 1002, 1003, 1004, 1005], [(1003, 1004), (1004, 1005), (1005, 1003)])
+    assert exc.value.code == NO_SOLUTION
 
 
 def test_single_leftover_who_would_gift_themselves_is_no_solution():
@@ -99,6 +101,7 @@ def test_duplicate_ids_do_not_inflate_the_roster():
     [(1001, 1001)],                    # self
     [(1001, 1002), (1001, 1003)],      # same giver twice
     [(1001, 1003), (1002, 1003)],      # same receiver twice
+    [(1001, 1002), (1002, 1001)],      # two pins that give to each other
 ])
 def test_invalid_pinned(pinned):
     with pytest.raises(DrawError) as exc:
@@ -109,6 +112,7 @@ def test_invalid_pinned(pinned):
 @pytest.mark.parametrize("pinned,roster", [
     ([(1001, 9999)], ROSTER),
     ([(1001, 1002), (1002, 1001)], [1001, 1002]),
+    ([(1001, 1002), (1002, 1001)], [1001, 1002, 1003]),         # a swap pinned by hand
 ])
 def test_errors_never_contain_ids(pinned, roster):
     with pytest.raises(DrawError) as exc:

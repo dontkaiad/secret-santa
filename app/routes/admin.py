@@ -30,6 +30,10 @@ _DRAW_STATUS = {
     ALREADY_DONE: 409, TOO_EARLY: 409, INCOMPLETE_CARDS: 409,
     NOT_ENOUGH_PARTICIPANTS: 422, INVALID_PINNED: 422, NO_SOLUTION: 422, WRITE_FAILED: 500,
 }
+# What the organizer is told when the settings rule a draw out. Both internal reasons (a broken
+# configuration, or one that leaves no valid draw) answer with the same code and the same words:
+# either would otherwise show that something is pinned. Nothing about the cause is given.
+_PUBLIC_CODE = {INVALID_PINNED: "invalid_settings", NO_SOLUTION: "invalid_settings"}
 # Notification kinds whose failures name a person. Failures of the "your santa
 # sent it" notice are only counted: naming the recipient would hint at a pair.
 _NAMED_KINDS = (FILL_REMINDER, DRAW_DONE)
@@ -115,7 +119,7 @@ def draw(body: DrawBody, request: Request, tasks: BackgroundTasks,
         extra = {"message": str(e)}
         if e.code == INCOMPLETE_CARDS:
             extra.update(incomplete=e.incomplete, incomplete_count=len(e.incomplete))
-        raise ApiError(_DRAW_STATUS.get(e.code, 500), e.code, **extra) from None
+        raise ApiError(_DRAW_STATUS.get(e.code, 500), _PUBLIC_CODE.get(e.code, e.code), **extra) from None
     # run_draw has committed. Sending happens afterwards, in the background, and
     # nothing that goes wrong there can undo the draw.
     request.app.state.alerts.draw_done(len(result.participant_ids), result.incomplete_count, body.force)
