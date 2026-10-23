@@ -22,6 +22,7 @@ push to main ──► workflow "Tests" (backend, frontend, image, secret scan)
               - docker compose ... up -d --force-recreate --no-deps santa
               - wait for healthy (default 90 s), then probe /health once more (after)
               - red build with the last log lines and the way back if it never gets healthy
+   then server-entry.sh sends one line to the ops chat: deployed, or failed at <step>
 ```
 
 * Only the `santa` container is rebuilt and recreated. Other containers, the shared
@@ -152,6 +153,34 @@ messages, only counters and class names. The same kind is sent at most once per 
 minutes (per process; the app runs a single worker), sending has a 5 s timeout and
 runs in the background, and any failure to send is swallowed, so alerts cannot break
 a request. A container that restarts in a loop sends one startup alert per restart.
+
+#### Deploy messages
+
+The same three variables make the server tell the ops chat how each deploy went, from
+`deploy/server-entry.sh` itself (nothing is stored in GitHub secrets, the token never leaves the
+server's `.env`):
+
+* `✅ santa задеплоен: <short sha>, healthy`
+* `🔴 santa деплой упал на <short sha>, шаг: <pull|build|recreate|healthcheck>`
+
+`pull` is everything up to the build (git fetch and checkout, a missing `.env`), `build` is the
+image build, `recreate` is `up -d --force-recreate`, `healthcheck` is the wait for healthy and the
+`/health` probe. A deploy the server refuses on purpose (a commit that is not on `main`, a
+request that is not `deploy <sha>`) is not a failed deploy and sends nothing.
+
+* **Where from:** `TG_LOG_BOT_TOKEN`, `TG_LOG_CHAT_ID` and `TG_LOG_THREAD_SANTA` are read from
+  `$SANTA_DIR/.env` (default `~/secret-santa/.env`) with `grep '^NAME=' | cut -d= -f2-`. The file
+  is never sourced. A value that does not look like a token or a chat id is ignored.
+* **To switch it off:** remove or empty `TG_LOG_BOT_TOKEN` (or `TG_LOG_CHAT_ID`) in that `.env`.
+  Nothing else changes. The app's own alerts use the same variables, so they go off too; the
+  topic alone (`TG_LOG_THREAD_SANTA`) is optional.
+* **It cannot hurt a deploy:** `curl --max-time 10`, every error swallowed, and the exit code of
+  the deploy is the one the deploy itself had. The token is passed to curl on stdin, so it is in
+  no command line, output or Actions log. The text holds only a short sha, a status and a step
+  name.
+* **The CI key is unchanged:** its forced command still accepts only `deploy <40-hex sha>`.
+* **First time:** the deploy that brings this script in is run by the previous version of it, so
+  it sends nothing; messages start with the next deploy.
 
 ### 5. Reverse proxy
 

@@ -22,6 +22,13 @@ fail() {
   exit 1
 }
 
+# Tell server-entry.sh which step we are in (for the message if it fails). Optional.
+mark() {
+  if [ -n "${SANTA_STEP_FILE:-}" ]; then
+    printf '%s' "$1" > "$SANTA_STEP_FILE" 2>/dev/null || true
+  fi
+}
+
 rollback_help() {
   cat >&2 <<HELP
 The previous image is kept. To go back to it:
@@ -49,12 +56,15 @@ if [ "$before" = healthy ] && docker image inspect "$image" >/dev/null 2>&1; the
 fi
 
 # --- build and replace santa only ----------------------------------------------------
+mark build
 echo "building ${short} ..."
 "${compose[@]}" build santa
 docker tag "$image" "secret-santa:${short}"
+mark recreate
 echo "recreating '${container}' ..."
 "${compose[@]}" up -d --force-recreate --no-deps santa
 
+mark healthcheck
 # --- after: wait until healthy -----------------------------------------------------------
 start="$(date +%s)"
 deadline=$(( start + timeout_s ))

@@ -32,6 +32,11 @@ FAKE_DOCKER = textwrap.dedent(r"""
       image)  [ -f "$FAKE_DIR/has_image" ] || exit 1 ;;
       logs)   echo "fake log line one"; echo "fake log line two" ;;
       exec)   [ -f "$FAKE_DIR/exec_fails" ] && exit 1; echo '{"status":"ok"}' ;;
+      compose)
+        case "$*" in
+          *"build santa"*) if [ -f "$FAKE_DIR/build_fails" ]; then exit 1; fi ;;
+          *"up -d"*)       if [ -f "$FAKE_DIR/up_fails" ]; then exit 1; fi ;;
+        esac ;;
       *)      : ;;
     esac
 """).lstrip()
@@ -257,3 +262,206 @@ def test_going_back_to_an_older_commit_is_refused_here(server):
     r = run_entry(srv, f"deploy {c2}")
     assert r.returncode == 1 and "older than the deployed" in r.stderr and "docs/DEPLOY.md" in r.stderr
     assert git(srv, "rev-parse", "HEAD") == c3
+
+
+# --- the message to the ops chat -------------------------------------------------------------
+# The whole deploy, for real: the entry script, a real git origin, the REAL remote-deploy.sh,
+# a fake `docker` and a fake `curl` that records what it was asked to send.
+
+FAKE_CURL = textwrap.dedent(r"""
+    #!/usr/bin/env bash
+    n=$(( $(ls "$FAKE_DIR"/curl_args_* 2>/dev/null | wc -l) + 1 ))
+    printf '%s\n' "$@" > "$FAKE_DIR/curl_args_$n"
+    cat > "$FAKE_DIR/curl_stdin_$n"
+    [ -f "$FAKE_DIR/curl_exit" ] && exit "$(cat "$FAKE_DIR/curl_exit")"
+    exit 0
+""").lstrip()
+
+TOKEN = "123456:OPS-TOKEN-abc_DEF"
+OPS = f"TG_LOG_BOT_TOKEN={TOKEN}\nTG_LOG_CHAT_ID=-1001234567890\nTG_LOG_THREAD_SANTA=42\n"
+SUCCESS = re.compile(r"^✅ santa задеплоен: [0-9a-f]{7}, healthy$")
+FAILURE = re.compile(r"^🔴 santa деплой упал на [0-9a-f]{7}, шаг: (pull|build|recreate|healthcheck)$")
+
+
+@pytest.fixture()
+def full(tmp_path):
+    origin, work, srv = tmp_path / "origin.git", tmp_path / "work", tmp_path / "server"
+    fake, bin_dir = tmp_path / "fake", tmp_path / "bin"
+    fake.mkdir()
+    bin_dir.mkdir()
+    for name, body in (("docker", FAKE_DOCKER), ("curl", FAKE_CURL)):
+        f = bin_dir / name
+        f.write_text(body)
+        f.chmod(f.stat().st_mode | stat.S_IEXEC)
+    git(tmp_path, "init", "--bare", "-b", "main", str(origin))
+    git(tmp_path, "clone", str(origin), str(work))
+    (work / "deploy").mkdir()
+    (work / "deploy" / "remote-deploy.sh").write_text(REMOTE.read_text())
+    git(work, "add", "-A")
+    git(work, "commit", "-m", "c1")
+    sha = git(work, "rev-parse", "HEAD")
+    git(work, "push", "origin", "HEAD:main")
+    git(tmp_path, "clone", str(origin), str(srv))
+    (srv / ".env").write_text("SESSION_SECRET=TOP-SECRET-VALUE\n" + OPS)
+    (fake / "log").write_text("")
+    (fake / "health").write_text("healthy\nstarting\nhealthy\n")
+    e = dict(os.environ, PATH=f"{bin_dir}:{os.environ['PATH']}", FAKE_DIR=str(fake), SANTA_DIR=str(srv),
+             SANTA_POLL_SECONDS="0", SANTA_HEALTH_TIMEOUT="3", SSH_ORIGINAL_COMMAND=f"deploy {sha}")
+    return e, fake, srv, sha, work
+
+
+def deploy(f):
+    e, *_ = f
+    return subprocess.run(["bash", str(ENTRY)], env=e, capture_output=True, text=True, timeout=60)
+
+
+def sent(fake):
+    """Every message curl was asked to send: (args, stdin, text)."""
+    out = []
+    for args_file in sorted(fake.glob("curl_args_*")):
+        args = args_file.read_text().splitlines()
+        stdin = (fake / args_file.name.replace("args", "stdin")).read_text()
+        text = next(a[len("text="):] for a in args if a.startswith("text="))
+        out.append((args, stdin, text))
+    return out
+
+
+def test_a_good_deploy_says_so_with_only_the_short_sha(full):
+    e, fake, srv, sha, _ = full
+    r = deploy(full)
+    assert r.returncode == 0, r.stderr
+    [(args, stdin, text)] = sent(fake)
+    assert SUCCESS.match(text) and text == f"✅ santa задеплоен: {sha[:7]}, healthy"
+    assert "chat_id=-1001234567890" in args and "message_thread_id=42" in args
+    assert "--max-time" in args and args[args.index("--max-time") + 1] == "10"
+
+
+def test_the_token_is_only_ever_on_curls_stdin(full):
+    e, fake, *_ = full
+    r = deploy(full)
+    [(args, stdin, text)] = sent(fake)
+    assert TOKEN in stdin and "api.telegram.org/bot" in stdin
+    assert TOKEN not in "\n".join(args) and TOKEN not in text
+    assert TOKEN not in r.stdout + r.stderr + (fake / "log").read_text()
+    assert "TOP-SECRET-VALUE" not in r.stdout + r.stderr
+
+
+@pytest.mark.parametrize("env_text", [
+    "SESSION_SECRET=x\n",                                              # nothing set
+    f"TG_LOG_BOT_TOKEN={TOKEN}\n",                                     # no chat
+    "TG_LOG_CHAT_ID=-100\n",                                           # no token
+    f"TG_LOG_BOT_TOKEN={TOKEN}\nTG_LOG_CHAT_ID=\n",                    # empty chat
+    'TG_LOG_BOT_TOKEN=12:ab" url="http://evil.test\nTG_LOG_CHAT_ID=-100\n',   # not a token: never reaches curl
+    f"TG_LOG_BOT_TOKEN={TOKEN}\nTG_LOG_CHAT_ID=abc\n",                 # not a chat id
+])
+def test_without_usable_settings_the_deploy_is_silent_and_unaffected(full, env_text):
+    e, fake, srv, *_ = full
+    (srv / ".env").write_text(env_text)
+    r = deploy(full)
+    assert r.returncode == 0, r.stderr
+    assert sent(fake) == []
+    assert "DEPLOY OK" in r.stdout
+
+
+def test_a_missing_env_file_is_silent_too(full):
+    e, fake, srv, *_ = full
+    (srv / ".env").unlink()
+    r = deploy(full)
+    assert r.returncode == 1 and "no .env" in r.stderr             # the deploy itself refuses, as before
+    assert all(FAILURE.match(t) for *_, t in sent(fake))
+
+
+def test_the_topic_is_optional_and_must_be_a_number(full):
+    e, fake, srv, *_ = full
+    for thread in ("", "TG_LOG_THREAD_SANTA=abc\n"):
+        for old in fake.glob("curl_*"):
+            old.unlink()
+        (srv / ".env").write_text(f"TG_LOG_BOT_TOKEN={TOKEN}\nTG_LOG_CHAT_ID=-1001\n{thread}")
+        assert deploy(full).returncode == 0
+        [(args, *_)] = sent(fake)
+        assert not any(a.startswith("message_thread_id") for a in args)
+
+
+def test_the_env_file_is_read_not_run_and_quotes_and_windows_line_ends_are_handled(full):
+    e, fake, srv, *_ = full
+    (srv / ".env").write_text(
+        'EVIL=$(touch PWNED)\r\nTG_LOG_BOT_TOKEN="%s"\r\nTG_LOG_CHAT_ID=\'-1001\'\r\nTG_LOG_THREAD_SANTA=7\r\n' % TOKEN)
+    assert deploy(full).returncode == 0
+    assert not (srv / "PWNED").exists() and not (Path.cwd() / "PWNED").exists()
+    [(args, stdin, _)] = sent(fake)
+    assert TOKEN in stdin and "chat_id=-1001" in args and "message_thread_id=7" in args
+
+
+@pytest.mark.parametrize("marker,step", [("build_fails", "build"), ("up_fails", "recreate")])
+def test_a_failed_step_is_reported_by_name_and_the_exit_code_stays(full, marker, step):
+    e, fake, srv, sha, _ = full
+    (fake / marker).write_text("")
+    r = deploy(full)
+    assert r.returncode == 1                                      # unchanged by the message
+    [(args, stdin, text)] = sent(fake)
+    assert text == f"🔴 santa деплой упал на {sha[:7]}, шаг: {step}"
+    assert "DEPLOY OK" not in r.stdout
+
+
+def test_an_unhealthy_container_is_reported_as_the_healthcheck_step(full):
+    e, fake, srv, sha, _ = full
+    (fake / "health").write_text("healthy\nstarting\nunhealthy\n")
+    r = deploy(full)
+    assert r.returncode == 1
+    [(*_, text)] = sent(fake)
+    assert text == f"🔴 santa деплой упал на {sha[:7]}, шаг: healthcheck"
+    assert "fake log line two" in r.stderr                        # the red build still shows the log
+
+
+def test_a_failed_git_step_is_reported_as_pull(full):
+    e, fake, srv, sha, _ = full
+    git(srv, "remote", "set-url", "origin", str(srv / "does-not-exist"))
+    r = deploy(full)
+    assert r.returncode != 0
+    [(*_, text)] = sent(fake)
+    assert text == f"🔴 santa деплой упал на {sha[:7]}, шаг: pull"
+
+
+def test_a_refusal_is_not_a_failed_deploy_and_says_nothing(full):
+    e, fake, srv, sha, work = full
+    e["SSH_ORIGINAL_COMMAND"] = "deploy " + "1" * 40
+    assert deploy(full).returncode == 1
+    e["SSH_ORIGINAL_COMMAND"] = "ls"
+    assert deploy(full).returncode == 2
+    assert sent(fake) == []
+
+
+@pytest.mark.parametrize("code", ["7", "28", "22"])
+def test_a_failing_curl_changes_nothing(full, code):
+    e, fake, *_ = full
+    (fake / "curl_exit").write_text(code)
+    r = deploy(full)
+    assert r.returncode == 0 and "DEPLOY OK" in r.stdout
+    (fake / "build_fails").write_text("")
+    assert deploy(full).returncode == 1                           # and a red deploy stays red with the exit code it had
+
+
+def test_every_message_is_one_of_two_sentences(full):
+    """The text carries a short sha, a status and a step name: nothing else."""
+    e, fake, srv, sha, _ = full
+    deploy(full)
+    for marker in ("build_fails", "up_fails"):
+        (fake / marker).write_text("")
+        deploy(full)
+        (fake / marker).unlink()
+    texts = [t for *_, t in sent(fake)]
+    assert len(texts) == 3
+    assert SUCCESS.match(texts[0]) and all(FAILURE.match(t) for t in texts[1:])
+    for t in texts:
+        assert sha not in t and "TOP-SECRET" not in t and TOKEN not in t and "-1001234567890" not in t
+
+
+def test_the_scripts_parse_and_never_source_the_env_file_or_run_curl_loudly():
+    for script in (REMOTE, ENTRY):
+        assert subprocess.run(["bash", "-n", str(script)]).returncode == 0
+    code = "\n".join(l for l in ENTRY.read_text().splitlines() if not l.lstrip().startswith("#"))
+    assert not re.search(r"(^|\s)(source|\.)\s+\S*\.env", code)
+    assert not re.search(r"\bcurl\b[^\n]*\s-[a-zA-Z]*v", code) and "--verbose" not in code and "--trace" not in code
+    assert "--max-time 10" in code and ">/dev/null 2>&1 || true" in code
+    # the forced command is still "deploy <40-hex sha>" and nothing else
+    assert "^deploy ([0-9a-f]{40})$" in code
