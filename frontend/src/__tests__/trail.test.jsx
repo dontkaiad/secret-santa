@@ -64,12 +64,12 @@ describe('CursorTrail: when it exists', () => {
 describe('CursorTrail: behaviour', () => {
   beforeEach(() => mockMedia({ fine: true, reduce: false }));
 
-  for (const variant of ['snow', 'sparks']) {
-    it(`${variant}: costs nothing until the mouse moves, then animates and stops by itself`, () => {
+  {
+    it('costs nothing until the mouse moves, then animates and stops by itself', () => {
       let queue = [];
       vi.spyOn(window, 'requestAnimationFrame').mockImplementation((cb) => { queue.push(cb); return queue.length; });
       vi.spyOn(window, 'cancelAnimationFrame').mockImplementation(() => {});
-      render(<CursorTrail variant={variant} />);
+      render(<CursorTrail />);
       expect(queue).toHaveLength(0);                                   // idle: no frame loop
       move(100, 100);
       expect(queue).toHaveLength(1);
@@ -83,6 +83,34 @@ describe('CursorTrail: behaviour', () => {
       expect(ctx.drawImage).toHaveBeenCalled();
     });
   }
+
+  it('mixes soft flakes with a few warm sparkles, in the theme colours', () => {
+    document.documentElement.style.setProperty('--snow-rgb', '1,2,3');
+    document.documentElement.style.setProperty('--spark-rgb', '4,5,6');
+    const drawn = [];
+    HTMLCanvasElement.prototype.getContext = vi.fn(function getContext() {
+      const canvas = this;
+      return {
+        ...fakeContext(),
+        createRadialGradient: () => ({ addColorStop: (_, c) => { canvas.rgb = c.match(/rgba\((\d+,\d+,\d+)/)[1]; } }),
+        drawImage: (sprite) => drawn.push(sprite.rgb),
+      };
+    });
+    const queue = [];
+    vi.spyOn(window, 'requestAnimationFrame').mockImplementation((cb) => { queue.push(cb); return queue.length; });
+    render(<CursorTrail />);
+    const rolls = [0.05, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5];   // the first particle is the rare sparkle
+    let i = 0;
+    const real = Math.random;
+    Math.random = () => rolls[i++ % rolls.length];
+    for (let k = 0; k < 6; k += 1) move(k * 40, 10);
+    Math.random = real;
+    queue.shift()(16);
+    document.documentElement.style.removeProperty('--snow-rgb');
+    document.documentElement.style.removeProperty('--spark-rgb');
+    expect(drawn.filter((c) => c === '4,5,6')).toHaveLength(1);           // one warm sparkle ...
+    expect(drawn.filter((c) => c === '1,2,3')).toHaveLength(5);           // ... among snowflakes
+  });
 
   it('ignores touch and pen, and tiny mouse movements', () => {
     const raf = vi.spyOn(window, 'requestAnimationFrame').mockImplementation(() => 1);
