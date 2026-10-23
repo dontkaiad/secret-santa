@@ -9,8 +9,9 @@ export function pickCard(card) {
   return Object.fromEntries(FIELD_KEYS.map((k) => [k, card[k] ?? '']));
 }
 
-export function changedFields(values, saved) {
-  return Object.fromEntries(FIELD_KEYS.filter((k) => values[k] !== saved[k]).map((k) => [k, values[k]]));
+// Only the fields of `keys` (default: all) that differ from what the server has.
+export function changedFields(values, saved, keys = FIELD_KEYS) {
+  return Object.fromEntries(keys.filter((k) => values[k] !== saved[k]).map((k) => [k, values[k]]));
 }
 
 // Mirrors the server's rule for a "ready" card (the server stays the authority):

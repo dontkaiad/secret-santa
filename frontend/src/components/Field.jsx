@@ -5,7 +5,7 @@ import { TEXT } from '../text.js';
 // allows is exactly what the server accepts. Counter shown for long fields.
 export default function Field({
   label, value, onChange, limit, multiline = false, readOnly = false, counter = false,
-  placeholder, autoComplete, inputMode, className = '',
+  placeholder, autoComplete, inputMode, className = '', autoFocus = false,
 }) {
   const id = useId();
   const Tag = multiline ? 'textarea' : 'input';
@@ -20,6 +20,7 @@ export default function Field({
         onChange={(e) => onChange(e.target.value)}
         maxLength={limit}
         readOnly={readOnly}
+        autoFocus={autoFocus}
         placeholder={placeholder}
         autoComplete={autoComplete}
         inputMode={inputMode}

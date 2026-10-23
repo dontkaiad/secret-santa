@@ -21,78 +21,203 @@ function fakeApi(card = FULL, put) {
     put: vi.fn(put || (async (_, changes) => ({ ...card, ...changes, ready: true }))),
   };
 }
-const label = (text) => screen.getByLabelText(text);
+const label = (text) => screen.getByRole('textbox', { name: text });
+const pencil = (what) => screen.getByRole('button', { name: `Изменить: ${what}` });
+const edit = async (what) => { await userEvent.click(pencil(what)); };
+const within = (what) => screen.getByRole('region', { name: what });
+const saveBtn = () => screen.getByRole('button', { name: 'Сохранить' });
+const ADDRESS = 'Адрес получателя';
 
-describe('MyCard: saving', () => {
-  it('saves only what changed and says so', async () => {
-    const api = fakeApi();
-    render(<MyCard state={STATE} api={api} />);
-    const likes = await screen.findByLabelText('Люблю');
-    expect(screen.getByRole('button', { name: 'Сохранить' })).toBeDisabled();
-    await userEvent.clear(likes);
-    await userEvent.type(likes, 'какао');
-    await userEvent.click(screen.getByRole('button', { name: 'Сохранить' }));
-    expect(api.put).toHaveBeenCalledWith('/api/me', { likes: 'какао' });
-    expect(await screen.findByText('Сохранено ✓')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Сохранить' })).toBeDisabled();   // clean again
+describe('MyCard: view', () => {
+  it('shows the card as plain values with a pencil on every point and no form', async () => {
+    render(<MyCard state={STATE} api={fakeApi()} />);
+    await screen.findByText('Борис');
+    expect(screen.getByText('чай')).toBeInTheDocument();
+    expect(screen.getByText('не заполнено')).toBeInTheDocument();          // dislikes is empty
+    for (const what of ['Как тебя зовут', 'Люблю', 'Не люблю', ADDRESS]) expect(pencil(what)).toBeInTheDocument();
+    expect(screen.queryByRole('textbox')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Сохранить' })).toBeNull();
+    expect(screen.getAllByRole('button', { name: /^Изменить: / })).toHaveLength(4);   // the address is ONE block
   });
 
-  it('shows the saving state and locks the form while the request runs', async () => {
-    let finish;
-    const api = fakeApi(FULL, () => new Promise((resolve) => { finish = () => resolve({ ...FULL, likes: 'x' }); }));
+  it('shows the whole address in one block', async () => {
+    render(<MyCard state={STATE} api={fakeApi()} />);
+    await screen.findByText('Борис');
+    const block = within(ADDRESS);
+    for (const text of ['Имя Фамилия', 'Страна', 'Город', '000', 'Улица 1', '+0']) {
+      expect(block).toHaveTextContent(text);
+    }
+  });
+});
+
+describe('MyCard: saving one point', () => {
+  it('opens only that point, sends only what changed, says so on that point and leaves the rest alone', async () => {
+    const api = fakeApi();
     render(<MyCard state={STATE} api={api} />);
-    const likes = await screen.findByLabelText('Люблю');
-    await userEvent.type(likes, 'x');
-    await userEvent.click(screen.getByRole('button', { name: 'Сохранить' }));
+    await screen.findByText('Борис');
+    await edit('Люблю');
+    const likes = label('Люблю');
+    expect(screen.getAllByRole('textbox')).toHaveLength(1);                   // the others stay in view
+    expect(saveBtn()).toBeDisabled();
+    await userEvent.clear(likes);
+    await userEvent.type(likes, 'какао');
+    await userEvent.click(saveBtn());
+    expect(api.put).toHaveBeenCalledTimes(1);
+    expect(api.put).toHaveBeenCalledWith('/api/me', { likes: 'какао' });
+    expect(await within('Люблю').querySelector('.status')).toHaveTextContent('Сохранено ✓');
+    expect(screen.queryByRole('textbox')).toBeNull();                          // back to viewing
+    expect(screen.getByText('какао')).toBeInTheDocument();
+    expect(within('Как тебя зовут')).toHaveTextContent('Борис');               // untouched
+    expect(within('Не люблю').querySelector('.status')).toBeEmptyDOMElement();
+  });
+
+  it('can have two points open at once; each saves only its own fields', async () => {
+    const api = fakeApi();
+    render(<MyCard state={STATE} api={api} />);
+    await screen.findByText('Борис');
+    await edit('Люблю');
+    await edit('Не люблю');
+    await userEvent.type(label('Не люблю'), 'лакрица');
+    await userEvent.type(label('Люблю'), '!');
+    await userEvent.click(within('Не люблю').querySelector('button[type=submit]'));
+    expect(api.put).toHaveBeenLastCalledWith('/api/me', { dislikes: 'лакрица' });
+    await screen.findByText('лакрица');
+    expect(label('Люблю')).toHaveValue('чай!');                                // the other draft survives
+  });
+
+  it('shows the saving state on that point and locks its fields while the request runs', async () => {
+    let finish;
+    const api = fakeApi(FULL, () => new Promise((resolve) => { finish = () => resolve({ ...FULL, likes: 'чайx' }); }));
+    render(<MyCard state={STATE} api={api} />);
+    await screen.findByText('Борис');
+    await edit('Люблю');
+    await userEvent.type(label('Люблю'), 'x');
+    await userEvent.click(saveBtn());
     expect(screen.getByRole('button', { name: 'Сохраняем…' })).toBeDisabled();
     expect(label('Люблю')).toHaveAttribute('readonly');
+    expect(screen.getByRole('button', { name: 'Отмена' })).toBeDisabled();
     finish();
     expect(await screen.findByText('Сохранено ✓')).toBeInTheDocument();
   });
 
-  it('keeps the edits and explains in plain words when saving fails', async () => {
+  it('keeps what was typed and explains in plain words when saving fails, and can retry', async () => {
     const api = fakeApi(FULL, async () => { throw new ApiError(0, 'network'); });
     render(<MyCard state={STATE} api={api} />);
-    const likes = await screen.findByLabelText('Люблю');
+    await screen.findByText('Борис');
+    await edit('Люблю');
+    const likes = label('Люблю');
     await userEvent.type(likes, '!');
-    await userEvent.click(screen.getByRole('button', { name: 'Сохранить' }));
+    await userEvent.click(saveBtn());
     expect(await screen.findByText(/Нет связи/)).toBeInTheDocument();
-    expect(likes).toHaveValue('чай!');
-    expect(screen.getByRole('button', { name: 'Сохранить' })).toBeEnabled();     // can retry
+    expect(label('Люблю')).toHaveValue('чай!');
+    expect(saveBtn()).toBeEnabled();
   });
 
   it('never shows server error codes', async () => {
     const api = fakeApi(FULL, async () => { throw new ApiError(500, 'db_exploded_4242'); });
     render(<MyCard state={STATE} api={api} />);
-    await userEvent.type(await screen.findByLabelText('Люблю'), '!');
-    await userEvent.click(screen.getByRole('button', { name: 'Сохранить' }));
+    await screen.findByText('Борис');
+    await edit('Люблю');
+    await userEvent.type(label('Люблю'), '!');
+    await userEvent.click(saveBtn());
     expect(await screen.findByText(/Что-то пошло не так/)).toBeInTheDocument();
     expect(screen.queryByText(/4242|exploded/)).toBeNull();
+  });
+
+  it('the address is edited as a block: all its fields open together, only changed ones are sent', async () => {
+    const api = fakeApi();
+    render(<MyCard state={STATE} api={api} />);
+    await screen.findByText('Борис');
+    await edit(ADDRESS);
+    expect(screen.getAllByRole('textbox')).toHaveLength(6);
+    const zip = label('Индекс');
+    const phone = label('Телефон');
+    for (const el of [zip, phone]) {                                          // formats are not policed
+      expect(el).not.toHaveAttribute('pattern');
+      expect(el).not.toHaveAttribute('required');
+    }
+    await userEvent.clear(zip);
+    await userEvent.type(zip, 'SW1A 1AA');
+    await userEvent.clear(phone);
+    await userEvent.type(phone, '+44 (0)20 7946 abc');
+    await userEvent.click(saveBtn());
+    expect(api.put).toHaveBeenCalledTimes(1);
+    expect(api.put).toHaveBeenCalledWith('/api/me', { addr_zip: 'SW1A 1AA', addr_phone: '+44 (0)20 7946 abc' });
+    await screen.findByText('Сохранено ✓');
+    expect(within(ADDRESS)).toHaveTextContent('SW1A 1AA');
+  });
+
+  it('sends typed markup unchanged and still shows it as text', async () => {
+    const evil = '<img src=x onerror=alert(1)>';
+    const api = fakeApi();
+    const { container } = render(<MyCard state={STATE} api={api} />);
+    await screen.findByText('Борис');
+    await edit('Люблю');
+    const likes = label('Люблю');
+    await userEvent.clear(likes);
+    await userEvent.type(likes, evil, { skipClick: true });
+    await userEvent.click(saveBtn());
+    expect(api.put).toHaveBeenCalledWith('/api/me', { likes: evil });
+    await screen.findByText('Сохранено ✓');
+    expect(container.querySelector('img')).toBeNull();
+    expect(screen.getByText(evil)).toBeInTheDocument();
+  });
+});
+
+describe('MyCard: cancel', () => {
+  it('drops the draft and shows the saved value again, without calling the server', async () => {
+    const api = fakeApi();
+    render(<MyCard state={STATE} api={api} />);
+    await screen.findByText('Борис');
+    await edit('Люблю');
+    await userEvent.type(label('Люблю'), ' и кофе');
+    await userEvent.click(screen.getByRole('button', { name: 'Отмена' }));
+    expect(api.put).not.toHaveBeenCalled();
+    expect(screen.queryByRole('textbox')).toBeNull();
+    expect(screen.getByText('чай')).toBeInTheDocument();
+    await edit('Люблю');
+    expect(label('Люблю')).toHaveValue('чай');                                 // a fresh draft, not the old one
+  });
+
+  it('Escape cancels the point that is open', async () => {
+    render(<MyCard state={STATE} api={fakeApi()} />);
+    await screen.findByText('Борис');
+    await edit('Люблю');
+    await userEvent.type(label('Люблю'), '!');
+    await userEvent.keyboard('{Escape}');
+    expect(screen.queryByRole('textbox')).toBeNull();
+    expect(screen.getByText('чай')).toBeInTheDocument();
   });
 });
 
 describe('MyCard: locked', () => {
-  it('is read-only from the start, with the lock date and no save button', async () => {
+  it('has no pencils from the start, shows a lock on each point and the lock date', async () => {
     render(<MyCard state={STATE} api={fakeApi({ ...FULL, locked: true })} />);
-    await screen.findByLabelText('Люблю');
+    await screen.findByText('Борис');
     expect(screen.getByText('🔒 Карточки закрыты')).toBeInTheDocument();
     expect(screen.getByText(new RegExp(formatMoment(STATE.lock_at).replace(/[()+]/g, '\\$&')))).toBeInTheDocument();
-    for (const name of ['Как тебя зовут', 'Люблю', 'Не люблю', 'ФИО получателя', 'Страна', 'Город', 'Индекс', 'Адрес', 'Телефон']) {
-      expect(label(name)).toHaveAttribute('readonly');
-    }
+    expect(screen.queryByRole('button', { name: /^Изменить: / })).toBeNull();
+    expect(screen.getAllByRole('img', { name: 'Закрыто' })).toHaveLength(4);
+    expect(screen.queryByRole('textbox')).toBeNull();
     expect(screen.queryByRole('button', { name: 'Сохранить' })).toBeNull();
+    expect(screen.getByText('чай')).toBeInTheDocument();                       // still readable
   });
 
-  it('turns read-only and explains when the server answers 423', async () => {
+  it('turns read-only and explains when the server answers 423, without losing what was typed', async () => {
     const api = fakeApi(FULL, async () => { throw new ApiError(423, 'profiles_locked'); });
     render(<MyCard state={STATE} api={api} />);
-    await userEvent.type(await screen.findByLabelText('Люблю'), '!');
-    await userEvent.click(screen.getByRole('button', { name: 'Сохранить' }));
+    await screen.findByText('Борис');
+    await edit('Люблю');
+    await userEvent.type(label('Люблю'), '!');
+    await userEvent.click(saveBtn());
     expect(await screen.findByText('🔒 Карточки закрыты')).toBeInTheDocument();
-    expect(screen.getByText(/Карточки уже закрыты/)).toBeInTheDocument();
+    expect(within('Люблю')).toHaveTextContent(/Карточки уже закрыты/);
     expect(label('Люблю')).toHaveAttribute('readonly');
-    expect(label('Люблю')).toHaveValue('чай!');                                // what was typed is not lost
+    expect(label('Люблю')).toHaveValue('чай!');
     expect(screen.queryByRole('button', { name: 'Сохранить' })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Изменить: / })).toBeNull();  // every other pencil is gone too
+    await userEvent.click(screen.getByRole('button', { name: 'Отмена' }));
+    expect(screen.getByText('чай')).toBeInTheDocument();
   });
 
   it('formats the lock moment in the viewer timezone and names the zone', () => {
@@ -109,30 +234,38 @@ describe('MyCard: unsaved changes', () => {
     return event.defaultPrevented;
   };
 
-  it('asks the browser before closing or reloading only while there are unsaved edits', async () => {
+  it('asks the browser before closing or reloading only while a point has unsaved edits', async () => {
     render(<MyCard state={STATE} api={fakeApi()} />);
-    const likes = await screen.findByLabelText('Люблю');
-    expect(warned()).toBe(false);
-    await userEvent.type(likes, '!');
+    await screen.findByText('Борис');
+    await edit('Люблю');
+    expect(warned()).toBe(false);                                              // opened, nothing typed
+    await userEvent.type(label('Люблю'), '!');
     expect(warned()).toBe(true);
-    await userEvent.click(screen.getByRole('button', { name: 'Сохранить' }));
+    await userEvent.click(saveBtn());
     await screen.findByText('Сохранено ✓');
     expect(warned()).toBe(false);
   });
 
-  it('is not dirty after typing and deleting the same thing', async () => {
+  it('is not dirty after typing and deleting the same thing, or after cancel', async () => {
     render(<MyCard state={STATE} api={fakeApi()} />);
-    const likes = await screen.findByLabelText('Люблю');
-    await userEvent.type(likes, 'ab');
-    await userEvent.type(likes, '{Backspace}{Backspace}');
+    await screen.findByText('Борис');
+    await edit('Люблю');
+    await userEvent.type(label('Люблю'), 'ab');
+    await userEvent.type(label('Люблю'), '{Backspace}{Backspace}');
     expect(warned()).toBe(false);
-    expect(screen.getByRole('button', { name: 'Сохранить' })).toBeDisabled();
+    expect(saveBtn()).toBeDisabled();
+    await userEvent.type(label('Люблю'), 'z');
+    expect(warned()).toBe(true);
+    await userEvent.click(screen.getByRole('button', { name: 'Отмена' }));
+    expect(warned()).toBe(false);
   });
 
   it('stops other tabs from losing edits: stay keeps them, leave drops them', async () => {
     render(<App api={fakeApi()} />);
     await userEvent.click(await screen.findByRole('button', { name: 'Карточка' }));
-    await userEvent.type(await screen.findByLabelText('Люблю'), '!');
+    await screen.findByText('Борис');
+    await edit('Люблю');
+    await userEvent.type(label('Люблю'), '!');
 
     await userEvent.click(screen.getByRole('button', { name: 'Главная' }));
     expect(screen.getByRole('dialog')).toHaveTextContent('Есть несохранённые правки');
@@ -142,14 +275,15 @@ describe('MyCard: unsaved changes', () => {
 
     await userEvent.click(screen.getByRole('button', { name: 'Главная' }));
     await userEvent.click(screen.getByRole('button', { name: 'Уйти без сохранения' }));
-    await waitFor(() => expect(screen.queryByLabelText('Люблю')).toBeNull());
+    await waitFor(() => expect(screen.queryByRole('textbox', { name: 'Люблю' })).toBeNull());
     expect(screen.getByRole('heading', { name: 'Сбор карточек' })).toBeInTheDocument();
   });
 
-  it('lets you switch tabs freely when nothing changed', async () => {
+  it('lets you switch tabs freely when nothing changed, even with a point open', async () => {
     render(<App api={fakeApi()} />);
     await userEvent.click(await screen.findByRole('button', { name: 'Карточка' }));
-    await screen.findByLabelText('Люблю');
+    await screen.findByText('Борис');
+    await edit('Люблю');
     await userEvent.click(screen.getByRole('button', { name: 'Главная' }));
     expect(screen.queryByRole('dialog')).toBeNull();
   });
@@ -157,7 +291,9 @@ describe('MyCard: unsaved changes', () => {
   it('Escape in the dialog means stay', async () => {
     render(<App api={fakeApi()} />);
     await userEvent.click(await screen.findByRole('button', { name: 'Карточка' }));
-    await userEvent.type(await screen.findByLabelText('Люблю'), '!');
+    await screen.findByText('Борис');
+    await edit('Люблю');
+    await userEvent.type(label('Люблю'), '!');
     await userEvent.click(screen.getByRole('button', { name: 'Главная' }));
     fireEvent.keyDown(document, { key: 'Escape' });
     expect(screen.queryByRole('dialog')).toBeNull();
@@ -165,10 +301,14 @@ describe('MyCard: unsaved changes', () => {
   });
 });
 
-describe('MyCard: limits and formats', () => {
+describe('MyCard: limits and readiness', () => {
   it('uses the server limits for every field and shows counters on the long ones', async () => {
     render(<MyCard state={STATE} api={fakeApi()} />);
-    await screen.findByLabelText('Люблю');
+    await screen.findByText('Борис');
+    await edit('Как тебя зовут');
+    await edit('Люблю');
+    await edit('Не люблю');
+    await edit(ADDRESS);
     const byLabel = { 'Как тебя зовут': 'name', Люблю: 'likes', 'Не люблю': 'dislikes', 'ФИО получателя': 'addr_fio',
       Страна: 'addr_country', Город: 'addr_city', Индекс: 'addr_zip', Адрес: 'addr_line', Телефон: 'addr_phone' };
     for (const [text, key] of Object.entries(byLabel)) {
@@ -180,29 +320,22 @@ describe('MyCard: limits and formats', () => {
     expect(screen.queryByText(/\/ 20$/)).toBeNull();                // no counter on short fields
   });
 
-  it('does not police phone or postcode formats', async () => {
-    const api = fakeApi();
-    render(<MyCard state={STATE} api={api} />);
-    const zip = await screen.findByLabelText('Индекс');
-    const phone = label('Телефон');
-    for (const el of [zip, phone]) {
-      expect(el).not.toHaveAttribute('pattern');
-      expect(el).not.toHaveAttribute('required');
-    }
-    await userEvent.clear(zip);
-    await userEvent.type(zip, 'SW1A 1AA');
-    await userEvent.clear(phone);
-    await userEvent.type(phone, '+44 (0)20 7946 abc');
-    await userEvent.click(screen.getByRole('button', { name: 'Сохранить' }));
-    expect(api.put).toHaveBeenCalledWith('/api/me', { addr_zip: 'SW1A 1AA', addr_phone: '+44 (0)20 7946 abc' });
+  it('says what is still missing for a ready card, from what is saved', async () => {
+    render(<MyCard state={STATE} api={fakeApi({ ...EMPTY, name: 'Борис', limits: LIMITS, locked: false, ready: false })} />);
+    await screen.findByText('Борис');
+    expect(screen.getByText(/осталось: «Люблю» или «Не люблю», ФИО получателя, Страна, Город, Индекс, Адрес, Телефон/)).toBeInTheDocument();
   });
 
-  it('says what is still missing for a ready card, from what is typed right now', async () => {
-    render(<MyCard state={STATE} api={fakeApi({ ...EMPTY, name: 'Борис', limits: LIMITS, locked: false, ready: false })} />);
-    await screen.findByLabelText('Люблю');
-    expect(screen.getByText(/осталось: «Люблю» или «Не люблю», ФИО получателя, Страна, Город, Индекс, Адрес, Телефон/)).toBeInTheDocument();
+  it('turns ready after a save that completes the card', async () => {
+    const card = { ...EMPTY, name: 'Борис', addr_fio: 'a', addr_country: 'b', addr_city: 'c', addr_zip: 'd', addr_line: 'e',
+      addr_phone: 'f', limits: LIMITS, locked: false, ready: false };
+    render(<MyCard state={STATE} api={fakeApi(card)} />);
+    await screen.findByText('Борис');
+    expect(screen.getByText(/осталось: «Люблю» или «Не люблю»\./)).toBeInTheDocument();
+    await edit('Не люблю');
     await userEvent.type(label('Не люблю'), 'лакрица');
-    expect(screen.queryByText(/«Люблю» или «Не люблю»,/)).toBeNull();
+    await userEvent.click(saveBtn());
+    expect(await screen.findByText('Карточка готова: Санта в курсе ✓')).toBeInTheDocument();
   });
 
   it('shows the hint to keep it general', async () => {
@@ -214,26 +347,16 @@ describe('MyCard: limits and formats', () => {
 describe('MyCard: hostile text', () => {
   const evil = '<img src=x onerror=alert(1)>';
 
-  it('shows markup from the server as plain text in every field', async () => {
+  it('shows markup from the server as plain text in every point', async () => {
     const card = Object.fromEntries(Object.keys(LIMITS).map((k) => [k, evil]));
     const { container } = render(<MyCard state={STATE} api={fakeApi({ ...FULL, ...card })} />);
-    await screen.findByLabelText('Люблю');
+    await screen.findAllByText(evil);
     expect(container.querySelector('img')).toBeNull();
     expect(container.querySelector('[onerror]')).toBeNull();
-    for (const name of ['Как тебя зовут', 'Люблю', 'Не люблю', 'Телефон']) expect(label(name)).toHaveValue(evil);
-  });
-
-  it('sends typed markup unchanged and still renders it as text after saving', async () => {
-    const api = fakeApi();
-    const { container } = render(<MyCard state={STATE} api={api} />);
-    const likes = await screen.findByLabelText('Люблю');
-    await userEvent.clear(likes);
-    await userEvent.type(likes, evil, { skipClick: true });
-    await userEvent.click(screen.getByRole('button', { name: 'Сохранить' }));
-    expect(api.put).toHaveBeenCalledWith('/api/me', { likes: evil });
-    await screen.findByText('Сохранено ✓');
+    expect(screen.getAllByText(evil)).toHaveLength(9);
+    await edit('Люблю');
+    expect(label('Люблю')).toHaveValue(evil);
     expect(container.querySelector('img')).toBeNull();
-    expect(likes).toHaveValue(evil);
   });
 
   it('keeps hostile strings out of the page when the load fails too', async () => {
