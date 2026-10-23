@@ -6,6 +6,13 @@ from app import db
 from tests.support import DSN, World
 
 
+@pytest.fixture(autouse=True)
+def no_real_alerts(monkeypatch):
+    """A developer's own TG_LOG_* must never make a test message the ops chat."""
+    for name in ("TG_LOG_BOT_TOKEN", "TG_LOG_CHAT_ID", "TG_LOG_THREAD_SANTA"):
+        monkeypatch.delenv(name, raising=False)
+
+
 @pytest.fixture()
 def make_world():
     if not DSN:

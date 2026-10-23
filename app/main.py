@@ -18,6 +18,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
 from app import db, errors
+from app.alerts import Alerts, ErrorBurst, missing_required_env
 from app.auth import load_adapter
 from app.auth.base import AuthAdapter
 from app.config import Settings, load_settings, warn_about_settings
@@ -47,19 +48,31 @@ def create_app(
     now: Optional[Callable[[], datetime]] = None,
     notifier: Optional[Notifier] = None,
     reminder_interval: float = TICK_SECONDS,
+    alerts: Optional[Alerts] = None,
 ) -> FastAPI:
     """Build the app. Run it with ONE worker process: the reminder loop lives in
     the process, and several workers would each run it."""
-    settings = settings or load_settings()
+    alerts = alerts if alerts is not None else Alerts.from_env()
+    try:
+        settings = settings or load_settings()
+    except Exception as exc:                  # a malformed value: say so, then fail as before
+        alerts.startup_failed("настройки", type(exc).__name__, missing_required_env())
+        raise
     warn_about_settings(settings, logger)
+    if settings.profiles_lock_at is None and not settings.allow_dev_auth:
+        alerts.lock_not_set()
     if (os.environ.get("WEB_CONCURRENCY") or "1").strip() not in ("", "1"):
         logger.warning("WEB_CONCURRENCY > 1: run a single worker, or reminders will be duplicated.")
 
     connect = connect or (lambda: db.connect(settings.database_url))
-    adapter = adapter or load_adapter(settings)
+    try:
+        adapter = adapter or load_adapter(settings)
+    except Exception as exc:
+        alerts.startup_failed("адаптер входа", type(exc).__name__, missing_required_env())
+        raise
     now = now or (lambda: datetime.now(timezone.utc))
     if notifier is None and settings.notify_bot_token:
-        notifier = Notifier(BotApiSender(settings.notify_bot_token), connect, settings)
+        notifier = Notifier(BotApiSender(settings.notify_bot_token), connect, settings, alerts=alerts)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
@@ -79,6 +92,7 @@ def create_app(
                 await asyncio.to_thread(reminder_tick, settings, adapter, connect, notifier, now())
             except Exception as exc:  # keep the loop alive; never log the message
                 logger.warning("reminder tick failed (%s)", type(exc).__name__)
+                alerts.task_failed("reminder_tick", type(exc).__name__)
             await asyncio.sleep(interval)
 
     app = FastAPI(title="secret-santa", docs_url=None, redoc_url=None, openapi_url=None,
@@ -88,10 +102,23 @@ def create_app(
     app.state.connect = connect
     app.state.now = now
     app.state.notifier = notifier
+    app.state.alerts = alerts
     app.state.reminder_task = None
     errors.install(app)
 
     allowed_origin = _origin_of(settings.site_url)
+    burst = ErrorBurst(alerts)
+
+    async def answer(request: Request, call_next):
+        """call_next, counting server errors (raised or returned) for the 5xx alert."""
+        try:
+            response = await call_next(request)
+        except Exception:
+            burst.record()
+            raise
+        if response.status_code >= 500:
+            burst.record()
+        return response
 
     @app.middleware("http")
     async def api_guard(request: Request, call_next):
@@ -103,7 +130,7 @@ def create_app(
         plain cross-site form cannot produce).
         """
         if not request.url.path.startswith("/api/"):
-            response = await call_next(request)
+            response = await answer(request, call_next)
             response.headers["Content-Security-Policy"] = CSP
             response.headers["X-Content-Type-Options"] = "nosniff"
             response.headers["Referrer-Policy"] = "same-origin"
@@ -117,7 +144,7 @@ def create_app(
             content_type = request.headers.get("content-type", "").split(";")[0].strip().lower()
             if content_type != "application/json":
                 return _reject(415, "unsupported_media_type")
-        response = await call_next(request)
+        response = await answer(request, call_next)
         response.headers["Cache-Control"] = "no-store"
         response.headers["X-Content-Type-Options"] = "nosniff"
         return response

@@ -17,7 +17,7 @@ import logging
 import time
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Callable, Iterable, List, Optional, Sequence
+from typing import Callable, Dict, Iterable, List, Optional, Sequence
 
 import httpx
 import psycopg
@@ -130,13 +130,14 @@ def fill_reminder_text(settings: Settings, lock_at: datetime) -> str:
 class Notifier:
     def __init__(self, sender, connect: Callable[[], psycopg.Connection], settings: Settings, *,
                  pause: float = DEFAULT_PAUSE, retry_pause: float = DEFAULT_RETRY_PAUSE,
-                 sleep: Callable[[float], None] = time.sleep):
+                 sleep: Callable[[float], None] = time.sleep, alerts=None):
         self.sender = sender
         self.connect = connect
         self.settings = settings
         self.pause = pause
         self.retry_pause = retry_pause
         self.sleep = sleep
+        self.alerts = alerts          # optional ops alerts: counters only
 
     # public API: one method per message kind -----------------------------------
 
@@ -172,6 +173,7 @@ class Notifier:
         max_attempts = None if manual else MAX_ATTEMPTS
 
         pending = list(dict.fromkeys(tg_ids))
+        outcomes: Dict[int, str] = {}                 # last result per recipient served in THIS run
         conn = self.connect()
         try:
             for round_no in range(MAX_ATTEMPTS):
@@ -180,6 +182,7 @@ class Notifier:
                     outcome = self._deliver(conn, kind, tg_id, text, statuses, max_attempts)
                     if outcome == "skipped":
                         continue
+                    outcomes[tg_id] = outcome
                     self.sleep(self.pause)
                     if outcome == FAILED:
                         retry.append(tg_id)
@@ -189,6 +192,10 @@ class Notifier:
                 self.sleep(self.retry_pause)
         finally:
             conn.close()
+        if self.alerts is not None:
+            failed = sum(1 for v in outcomes.values() if v == FAILED)
+            blocked = sum(1 for v in outcomes.values() if v == BLOCKED)
+            self.alerts.mailing_problems(kind, failed, blocked)
 
     def _deliver(self, conn: psycopg.Connection, kind: str, tg_id: int, text: str,
                  statuses: Sequence[str], max_attempts: Optional[int]) -> str:

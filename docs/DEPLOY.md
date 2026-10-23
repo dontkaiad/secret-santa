@@ -114,6 +114,10 @@ LOGIN_URL=https://login.<domain>/
 SITE_URL=https://santa.<domain>
 ADMIN_TG_IDS=<telegram id>,<telegram id>
 NOTIFY_BOT_TOKEN=<bot token of the notifying bot>
+# optional, see "Operational alerts" below
+TG_LOG_BOT_TOKEN=<token of the ops bot>
+TG_LOG_CHAT_ID=<ops group id, e.g. -100...>
+TG_LOG_THREAD_SANTA=<topic id for this app, optional>
 EVENT_NAME=<shown in the page title>
 BUDGET=<text shown to every giver>
 PROFILES_LOCK_AT=<ISO 8601 with timezone, e.g. 2027-12-20T12:00:00+03:00>   # REQUIRED in production
@@ -125,6 +129,29 @@ REMINDER_HOURS_BEFORE_LOCK=48
 
 Participants must press `/start` in the notifying bot once, or they cannot be messaged
 (the admin page lists who was missed).
+
+#### Operational alerts (optional)
+
+Three variables turn on messages to your ops chat for things only the app can see.
+It is a **separate ops bot**, not `NOTIFY_BOT_TOKEN` (that one writes to participants).
+Without `TG_LOG_BOT_TOKEN` and `TG_LOG_CHAT_ID` the app works exactly the same: alerts
+do nothing and one warning is logged at startup. `TG_LOG_THREAD_SANTA` is the topic id
+if the chat is a forum; leave it out for a plain chat. The bot must be a member of the chat.
+
+| Event | Text carries |
+| --- | --- |
+| the app could not start (migrations failed, required variables missing) | stage, exception class, variable *names* |
+| `PROFILES_LOCK_AT` not set (production only) | nothing |
+| the draw was run | participants, unfilled cards, force yes/no |
+| a mailing did not reach everyone | failed and blocked counts |
+| the reminder task crashed | task name, exception class |
+| 5 server errors (5xx) within 5 minutes | the count |
+
+Alerts never contain names, Telegram ids, addresses, pairs, tokens or exception
+messages, only counters and class names. The same kind is sent at most once per 15
+minutes (per process; the app runs a single worker), sending has a 5 s timeout and
+runs in the background, and any failure to send is swallowed, so alerts cannot break
+a request. A container that restarts in a loop sends one startup alert per restart.
 
 ### 5. Reverse proxy
 

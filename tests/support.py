@@ -8,6 +8,7 @@ import httpx
 from fastapi.testclient import TestClient
 
 from app import db
+from app.alerts import Alerts
 from app.auth.base import Participant
 from app.config import Settings
 from app.main import create_app
@@ -50,7 +51,7 @@ class Clock:
 
 
 class World:
-    def __init__(self, notify=False, **overrides):
+    def __init__(self, notify=False, alerts=None, **overrides):
         self.clock = Clock()
         values = dict(
             database_url=DSN, admin_tg_ids=[ADMIN], site_url=SITE, event_name="Тест",
@@ -63,9 +64,10 @@ class World:
         self.notifier = Notifier(
             BotApiSender(TOKEN, client=httpx.Client(transport=httpx.MockTransport(self.bot.handler))),
             lambda: db.connect(DSN), self.settings, pause=0, retry_pause=0, sleep=self.bot.sleep,
+            alerts=alerts,
         ) if notify else None
         self.app = create_app(self.settings, FakeAdapter(NAMES), lambda: db.connect(DSN), self.clock,
-                              notifier=self.notifier)
+                              notifier=self.notifier, alerts=alerts or Alerts())
         self.client = TestClient(self.app, base_url=SITE)
         self.db = db.connect(DSN)
 

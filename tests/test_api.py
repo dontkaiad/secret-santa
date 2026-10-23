@@ -5,6 +5,7 @@ import re
 import pytest
 
 from app import audit
+from app.alerts import Alerts
 from app.config import Settings
 from app.main import create_app
 from tests.support import (
@@ -129,7 +130,7 @@ def test_startup_quiet_when_configured(caplog):
     with caplog.at_level(logging.WARNING, logger="secret_santa"):
         create_app(Settings(site_url=SITE, profiles_lock_at=LOCK, notify_bot_token="x"),
                    FakeAdapter(NAMES),
-                   lambda: None, Clock())
+                   lambda: None, Clock(), alerts=Alerts("ops-token", 1))
     assert caplog.text == ""
 
 

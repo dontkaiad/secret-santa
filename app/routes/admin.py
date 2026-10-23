@@ -118,6 +118,7 @@ def draw(body: DrawBody, request: Request, tasks: BackgroundTasks,
         raise ApiError(_DRAW_STATUS.get(e.code, 500), e.code, **extra) from None
     # run_draw has committed. Sending happens afterwards, in the background, and
     # nothing that goes wrong there can undo the draw.
+    request.app.state.alerts.draw_done(len(result.participant_ids), result.incomplete_count, body.force)
     notifier = request.app.state.notifier
     if notifier:
         tasks.add_task(notifier.notify_draw_done, result.participant_ids)
