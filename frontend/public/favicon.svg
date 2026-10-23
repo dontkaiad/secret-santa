@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
+  <defs>
+    <linearGradient id="bulbFill" x1="15%" y1="5%" x2="85%" y2="95%">
+      <stop offset="0%" stop-color="#eafffb"/>
+      <stop offset="42%" stop-color="#2fe6c8"/>
+      <stop offset="100%" stop-color="#0a6b66"/>
+    </linearGradient>
+    <radialGradient id="halo" cx="50%" cy="58%" r="50%">
+      <stop offset="0%" stop-color="#2fe6c8" stop-opacity="0.45"/>
+      <stop offset="100%" stop-color="#2fe6c8" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="gloss" cx="35%" cy="30%" r="45%">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.9"/>
+      <stop offset="100%" stop-color="#ffffff" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+
+  <!-- soft glow behind the bulb -->
+  <circle cx="16" cy="19" r="13" fill="url(#halo)"/>
+
+  <!-- wire on both sides of the socket -->
+  <path d="M0.8 6.2 Q6.5 11 12.4 4.6 M31.2 6.2 Q25.5 11 19.6 4.6" fill="none" stroke="#ffffff" stroke-width="2.2" stroke-linecap="round"/>
+  <path d="M0.8 6.2 Q6.5 11 12.4 4.6 M31.2 6.2 Q25.5 11 19.6 4.6" fill="none" stroke="#2fe6c8" stroke-width="1.2" stroke-linecap="round"/>
+
+  <!-- garland bulb: drop shape, same as on the site -->
+  <path d="M16 8.6 C7.8 10.6 7 23 16 28.2 C25 23 24.2 10.6 16 8.6 Z"
+        fill="url(#bulbFill)" stroke="#ffffff" stroke-width="0.7" stroke-linejoin="round"/>
+
+  <!-- socket -->
+  <rect x="12.4" y="3.2" width="7.2" height="6.4" rx="1.6" fill="#063d45" stroke="#ffffff" stroke-width="0.7"/>
+  <path d="M12.8 6.4 H19.2" stroke="#2fe6c8" stroke-width="0.8" stroke-linecap="round"/>
+
+  <!-- glossy shine -->
+  <ellipse cx="12.4" cy="15.4" rx="2.6" ry="4.4" fill="url(#gloss)" transform="rotate(-18 12.4 15.4)"/>
+
+  <!-- warm sparkle, top-right -->
+  <path d="M26.2 12.2 L27.2 15 L30 16 L27.2 17 L26.2 19.8 L25.2 17 L22.4 16 L25.2 15 Z"
+        fill="#ffd36e" stroke="#ffffff" stroke-width="0.5" stroke-linejoin="round"/>
+</svg>

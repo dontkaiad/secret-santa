@@ -77,3 +77,17 @@ def test_no_frontend_dir_means_no_catch_all(tmp_path):
                               notify_bot_token="x", profiles_lock_at=None),
                      FakeAdapter(NAMES), lambda: None, Clock())
     assert TestClient(app).get("/").status_code == 404
+
+
+def test_favicon_is_self_contained_and_linked_from_the_shell():
+    """The icon ships from our own origin (CSP default-src 'self'): no external
+    references, no scripts, and the page actually links the files that exist."""
+    from pathlib import Path
+    front = Path(__file__).resolve().parent.parent / "frontend"
+    svg = (front / "public" / "favicon.svg").read_text()
+    for forbidden in ("http://", "https://", "<script", "onload", "xlink:href"):
+        assert forbidden not in svg.replace('xmlns="http://www.w3.org/2000/svg"', "")
+    html = (front / "index.html").read_text()
+    for href in ("/favicon.svg", "/favicon-32.png", "/apple-touch-icon.png"):
+        assert f'href="{href}"' in html
+        assert (front / "public" / href.lstrip("/")).is_file()
