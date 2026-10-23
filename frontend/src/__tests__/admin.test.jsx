@@ -58,7 +58,7 @@ describe('Admin: access', () => {
   it('has no tab for non-admins', async () => {
     const api = { get: vi.fn(async () => ({ ...STATE, is_admin: false })) };
     render(<App api={api} />);
-    await screen.findByText('Зимний обмен');
+    await screen.findByRole('heading', { level: 1, name: 'Зимний обмен' });
     expect(screen.queryByRole('button', { name: 'Админка' })).toBeNull();
   });
 

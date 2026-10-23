@@ -40,20 +40,54 @@ describe('Home grid', () => {
   });
 });
 
-describe('the event name', () => {
-  it('is a small label under the title: not a heading, text unchanged', async () => {
-    render(<App api={{ get: async () => HOME }} />);
-    const label = await screen.findByText('Зимний обмен');
-    expect(label.tagName).toBe('P');
-    expect(label).toHaveClass('event-name');
-    expect(screen.getByRole('heading', { level: 1, name: 'Тайный Санта' })).toBeInTheDocument();
-    expect(screen.queryByRole('heading', { name: 'Зимний обмен' })).toBeNull();
+describe('the title', () => {
+  const title = async (event_name) => {
+    const { container } = render(<App api={{ get: async () => ({ ...HOME, event_name }) }} />);
+    await screen.findByRole('heading', { level: 1 });
+    return container;
+  };
+
+  it('is the event name, character for character, as the one h1', async () => {
+    const name = 'Укропский Санта 2027';
+    const c = await title(name);
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(new RegExp(`^${name}$`));
+    expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
+    expect(c.querySelector('h1').textContent).toBe(name);
+    expect(c.querySelector('h1')).toHaveClass('display');            // Lobster and gold, like every title
   });
 
-  it('is left out when there is none', async () => {
-    const { container } = render(<App api={{ get: async () => ({ ...HOME, event_name: '' }) }} />);
-    await screen.findByRole('heading', { level: 1, name: 'Тайный Санта' });
-    expect(container.querySelector('.event-name')).toBeNull();
+  it('is not trimmed, rebuilt or re-cased', async () => {
+    const odd = 'ёлка-ПАЛКА  «№1» & <3';
+    const c = await title(odd);
+    expect(c.querySelector('h1').textContent).toBe(odd);
+  });
+
+  it.each(['', undefined, null])('falls back to «Тайный Санта» when the name is %j', async (value) => {
+    const c = await title(value);
+    expect(c.querySelector('h1').textContent).toBe('Тайный Санта');
+  });
+
+  it('has no second line under it: no caption, no second heading for the event', async () => {
+    const c = await title('Зимний обмен');
+    expect(c.querySelector('.event-name')).toBeNull();
+    expect(c.querySelector('header.top').children).toHaveLength(1);
+    expect(screen.queryAllByText('Зимний обмен')).toHaveLength(1);    // once: in the h1
+    expect(screen.queryByText('Тайный Санта')).toBeNull();
+  });
+
+  it('is text only: markup in the name is never rendered', async () => {
+    const evil = '<img src=x onerror=alert(1)>Санта';
+    const c = await title(evil);
+    expect(c.querySelector('img')).toBeNull();
+    expect(c.querySelector('[onerror]')).toBeNull();
+    expect(c.querySelector('h1').textContent).toBe(evil);
+  });
+
+  it('can be very long: one unbroken word is allowed to break instead of widening the page', async () => {
+    const long = 'Супердлиннейшее'.repeat(8);
+    const c = await title(long);
+    expect(c.querySelector('h1').textContent).toBe(long);
+    expect(c.querySelectorAll('[style]')).toHaveLength(0);
   });
 });
 
