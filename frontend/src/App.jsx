@@ -4,6 +4,7 @@ import { TEXT, explain } from './text.js';
 import { useKeyboardOpen } from './hooks/useKeyboardOpen.js';
 import Garland from './components/Garland.jsx';
 import Sky from './components/Sky.jsx';
+import CursorTrail from './components/CursorTrail.jsx';
 import Snow from './components/Snow.jsx';
 import Trees from './components/Trees.jsx';
 import TabBar from './components/TabBar.jsx';
@@ -83,8 +84,8 @@ export default function App({ api = defaultApi, redirect = goToLogin }) {
         <header className="top">
           <h1 className="display">{state.event_name || TEXT.appName}</h1>
         </header>
-        <main className="content">{screens[tab]}</main>
         <TabBar tabs={tabs} current={tab} onSelect={selectTab} />
+        <main className={tab === 'home' || tab === 'card' ? 'content wide' : 'content'}>{screens[tab]}</main>
         {pendingTab ? (
           <ConfirmDialog
             title={TEXT.card.leaveTitle}
@@ -119,6 +120,7 @@ export default function App({ api = defaultApi, redirect = goToLogin }) {
       <Sky />
       <Trees />
       <Snow />
+      <CursorTrail />
       <Garland />
       {body}
     </div>

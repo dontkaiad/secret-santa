@@ -143,6 +143,8 @@ h1.display { font-size: var(--h1); line-height: 1.1; }
 
 .snow { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; }
 .snow-back { z-index: 1; }
+/* above the cards (they are opaque, a trail underneath would never be seen), like the big front flakes: small, brief, and it never takes a click */
+.trail { position: fixed; inset: 0; width: 100%; height: 100%; z-index: 6; pointer-events: none; }
 .snow-front { z-index: 6; }
 
 /* ======================= garland ======================= */
@@ -410,6 +412,52 @@ h1.display { font-size: var(--h1); line-height: 1.1; }
 }
 body.kb-open .tabbar { display: none; }
 
+/* ======================= desktop (wide screens) =======================
+   Phones are untouched: everything below applies from 1024px up. The tabs move
+   to the top as a floating pill, the content gets room (two columns on the home
+   screen), the firs stand on the window's edge and the scenery is scaled up in
+   Trees.jsx / Garland.jsx. */
+@media (min-width: 1024px) {
+  :root { --h1: 3.2rem; }
+  .top { padding-top: 112px; padding-bottom: 14px; }
+  .top, .content { max-width: 720px; }
+  .content.wide { max-width: 1040px; }
+  .content { padding-top: 22px; padding-bottom: calc(56px + env(safe-area-inset-bottom)); }
+
+  .card-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0 28px; align-items: start; }
+  .cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0 28px; align-items: start; }
+
+  .trees { bottom: 0; }
+
+  .tabbar {
+    position: sticky;
+    top: 10px;
+    bottom: auto;
+    left: auto;
+    right: auto;
+    z-index: 5;
+    width: fit-content;
+    max-width: calc(100% - 32px);
+    margin: 0 auto;
+    gap: 6px;
+    padding: 6px;
+    border: 1px solid var(--panel-line);
+    border-radius: 999px;
+    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
+  }
+  .tab {
+    flex: none;
+    max-width: none;
+    min-height: 46px;
+    flex-direction: row;
+    gap: 8px;
+    padding: 0 20px;
+    border-radius: 999px;
+    font-size: 0.95rem;
+  }
+  .tab:hover:not([aria-current='page']) { color: var(--ink); background: rgba(255, 255, 255, 0.06); }
+}
+
 /* ---- form controls (16px so iOS does not zoom on focus) ---- */
 input, textarea, select { font: inherit; font-size: 16px; }
 
@@ -460,8 +508,36 @@ textarea.input { min-height: 96px; resize: vertical; }
 .notice.lock { border-color: color-mix(in srgb, var(--b3) 45%, transparent); background: color-mix(in srgb, var(--b3) 12%, transparent); }
 
 .form-footer { margin-top: 22px; }
+
+/* ---- card points: view with a pencil, or a small form of its own ---- */
+.item { padding: 12px 0 4px; border-top: 1px solid var(--panel-line); }
+.item-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 44px; }
+.item-title { margin: 0; font-size: 0.92rem; font-weight: 600; color: var(--muted); }
+.item-lock { flex: none; margin: 0 12px; color: var(--muted); }
+.icon-btn {
+  flex: none;
+  width: 44px;
+  height: 44px;
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--panel-line);
+  border-radius: 50%;
+  background: transparent;
+  color: var(--heading);
+  cursor: pointer;
+}
+.icon-btn:hover { background: color-mix(in srgb, var(--b1) 14%, transparent); }
+.item-values { margin: 0 0 6px; }
+.item-row { margin: 0 0 8px; }
+.item-row dt { font-size: 0.82rem; color: var(--muted); }
+.item-row dd { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.item-actions { display: flex; gap: 10px; margin: 4px 0 6px; }
+.item-actions .btn { flex: 1; min-height: 48px; padding: 0 12px; }
+.item .status { min-height: 0; margin: 4px 0 8px; text-align: left; }
+.item .status:empty { display: none; }
+.item.editing { border-top-color: var(--focus); }
 .btn.block { display: flex; width: 100%; }
-.readiness { margin: 0 0 12px; color: var(--muted); font-size: 0.92rem; }
+.readiness { margin: 0 0 12px; text-align: center; color: var(--muted); font-size: 0.92rem; }
 .readiness.ok { color: var(--chip-ready-ink); font-weight: 600; }
 .status { min-height: 1.6em; margin: 10px 0 0; text-align: center; font-weight: 600; }
 .status.saved { color: var(--chip-ready-ink); }

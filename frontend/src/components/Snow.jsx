@@ -12,9 +12,10 @@ const LAYERS = [
 ];
 
 function counts(width) {
+  const wide = width >= 1024;                      // a big sky needs more flakes to feel the same
   return {
-    far: Math.min(90, Math.round(width / 7)),
-    mid: Math.min(60, Math.round(width / 11)),
+    far: Math.min(wide ? 150 : 90, Math.round(width / (wide ? 9 : 7))),
+    mid: Math.min(wide ? 100 : 60, Math.round(width / (wide ? 14 : 11))),
     near: width < 700 ? 10 : 16,
   };
 }

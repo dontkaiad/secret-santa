@@ -1,4 +1,5 @@
 import { useViewportWidth } from '../hooks/useViewportWidth.js';
+import { sceneScale } from '../scene.js';
 
 // A row of fir silhouettes standing on the tab bar. Heights come from a fixed
 // formula, so the skyline is the same on every render.
@@ -27,9 +28,11 @@ function row(width, step, offset, minH, spread, w) {
 }
 
 export default function Trees() {
-  const width = useViewportWidth();
+  const screen = useViewportWidth();
+  const k = sceneScale(screen).trees;
+  const width = screen / k;                       // drawn in phone units, scaled up by k
   return (
-    <svg className="trees" width={width} height={HEIGHT} viewBox={`0 0 ${width} ${HEIGHT}`}
+    <svg className="trees" width={screen} height={Math.round(HEIGHT * k)} viewBox={`0 0 ${width} ${HEIGHT}`}
       preserveAspectRatio="xMidYMax slice" aria-hidden="true" focusable="false">
       <path className="far" d={row(width, 46, 8, 52, 34, 34)} />
       <path className="near" d={row(width, 74, -6, 62, 40, 46)} />

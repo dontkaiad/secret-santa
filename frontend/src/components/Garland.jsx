@@ -1,4 +1,5 @@
 import { useViewportWidth } from '../hooks/useViewportWidth.js';
+import { sceneScale } from '../scene.js';
 
 // Two strings of lights across the top. Geometry is computed from the screen
 // width and written as SVG attributes (no inline styles); colours, glow and the
@@ -45,9 +46,11 @@ function Bulb({ x, y, index, scale }) {
 }
 
 export default function Garland() {
-  const width = useViewportWidth();
+  const screen = useViewportWidth();
+  const k = sceneScale(screen).garland;
+  const width = screen / k;                       // drawn in phone units, scaled up by k
   return (
-    <svg className="garland" width={width} height={HEIGHT} viewBox={`0 0 ${width} ${HEIGHT}`}
+    <svg className="garland" width={screen} height={Math.round(HEIGHT * k)} viewBox={`0 0 ${width} ${HEIGHT}`}
       aria-hidden="true" focusable="false">
       <defs>
         {[0, 1, 2, 3].map((i) => (
