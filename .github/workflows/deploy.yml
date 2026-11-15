@@ -57,3 +57,25 @@ jobs:
       - name: Remove the key from the runner
         if: always()
         run: rm -f ~/.ssh/deploy_key ~/.ssh/known_hosts
+
+  # How a deploy went (ok / failed at a step) is reported by the SERVER itself
+  # (deploy/server-entry.sh), with the step that failed. What the server cannot say is the case
+  # where it was never asked: the tests were red. This job says that, in the same ops-group
+  # template, through dontkaiad/ops-notify (a copy of heylark-infra/ops, pinned by SHA like every
+  # action here). The token and chat id are passed as inputs, never expanded in a script.
+  notify-tests-failed:
+    if: >-
+      github.event.workflow_run.conclusion == 'failure' &&
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.head_branch == 'main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Notify (tests failed, nothing was deployed)
+        uses: dontkaiad/ops-notify@8e673e29a5027518a99de11c33ba4034a3eb1b57 # v1
+        with:
+          project: santa
+          kind: deploy_fail
+          title: tests failed, nothing was deployed
+          token: ${{ secrets.TG_LOG_BOT_TOKEN }}
+          chat-id: ${{ secrets.TG_LOG_CHAT_ID }}

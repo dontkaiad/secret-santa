@@ -75,7 +75,9 @@ def test_deploys_never_overlap_and_are_never_cancelled_midway():
 
 def test_deploy_uses_only_the_documented_secrets_and_pins_the_host_key():
     t = TEXT["deploy"]
-    assert set(re.findall(r"secrets\.(\w+)", t)) == {"SERVER_HOST", "SERVER_USER", "SSH_PRIVATE_KEY"}
+    assert set(re.findall(r"secrets\.(\w+)", t)) == {
+        "SERVER_HOST", "SERVER_USER", "SSH_PRIVATE_KEY",
+        "TG_LOG_BOT_TOKEN", "TG_LOG_CHAT_ID"}             # the last two: only the red-tests notice, see below
     assert set(re.findall(r"vars\.(\w+)", t)) == {"SERVER_KNOWN_HOSTS", "SERVER_PORT"}
     assert "StrictHostKeyChecking=yes" in t and "UserKnownHostsFile" in t and "IdentitiesOnly=yes" in t
     assert 'rm -f ~/.ssh/deploy_key' in t and "if: always()" in t
@@ -84,7 +86,7 @@ def test_deploy_uses_only_the_documented_secrets_and_pins_the_host_key():
 def test_deploy_sends_only_the_deploy_command_with_the_tested_sha():
     t = TEXT["deploy"]
     assert '"deploy ${SHA}"' in t and "workflow_run.head_sha" in t
-    assert "${{ secrets" not in re.sub(r"^\s+\w+:\s*\$\{\{ secrets\.\w+ \}\}\s*$", "", t, flags=re.M), \
+    assert "${{ secrets" not in re.sub(r"^\s+[\w-]+:\s*\$\{\{ secrets\.\w+ \}\}\s*$", "", t, flags=re.M), \
         "secrets must only be passed through env:, never expanded inside scripts"
 
 
@@ -92,3 +94,16 @@ def test_pre_commit_and_ci_share_one_gitleaks_config():
     assert "gitleaks" in (ROOT / ".pre-commit-config.yaml").read_text()
     assert "--config .gitleaks.toml" in (ROOT / ".pre-commit-config.yaml").read_text()
     assert "useDefault = true" in (ROOT / ".gitleaks.toml").read_text()
+
+
+def test_a_red_suite_is_reported_through_the_pinned_ops_action_and_nothing_else_is_double_reported():
+    d = DOC["deploy"]
+    job = d["jobs"]["notify-tests-failed"]
+    cond = job["if"]
+    assert "conclusion == 'failure'" in cond and "event == 'push'" in cond and "head_branch == 'main'" in cond
+    [step] = job["steps"]
+    assert re.fullmatch(r"dontkaiad/ops-notify@[0-9a-f]{40}", step["uses"])
+    assert step["with"]["project"] == "santa" and step["with"]["kind"] == "deploy_fail"
+    # how a deploy itself went is told by the server (deploy/server-entry.sh): no second message from CI
+    deploy_steps = " ".join(str(st) for st in d["jobs"]["deploy"]["steps"])
+    assert "ops-notify" not in deploy_steps
