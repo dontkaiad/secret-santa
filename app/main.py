@@ -80,11 +80,21 @@ def create_app(
         if notifier is not None and settings.profiles_lock_at is not None:
             task = asyncio.create_task(_reminder_loop(reminder_interval))
         app.state.reminder_task = task
+        burst_task = asyncio.create_task(_burst_loop()) if alerts.enabled else None
         yield
-        if task is not None:
-            task.cancel()
-            with contextlib.suppress(asyncio.CancelledError):
-                await task
+        for t in (task, burst_task):
+            if t is not None:
+                t.cancel()
+                with contextlib.suppress(asyncio.CancelledError):
+                    await t
+
+    burst = ErrorBurst(alerts)
+
+    async def _burst_loop() -> None:
+        """Once a minute: the 5xx burst says "recovered" after BURST_QUIET without an error."""
+        while True:
+            await asyncio.sleep(60)
+            burst.tick()
 
     async def _reminder_loop(interval: float) -> None:
         while True:
@@ -107,17 +117,22 @@ def create_app(
     errors.install(app)
 
     allowed_origin = _origin_of(settings.site_url)
-    burst = ErrorBurst(alerts)
+
+    def route_of(request: Request) -> str:
+        """`POST /api/admin/participants/{pid}`: the method and the route TEMPLATE. Never the real
+        path: it can carry ids and tokens."""
+        route = request.scope.get("route")
+        return f"{request.method} {getattr(route, 'path', None) or '(unmatched)'}"
 
     async def answer(request: Request, call_next):
         """call_next, counting server errors (raised or returned) for the 5xx alert."""
         try:
             response = await call_next(request)
         except Exception:
-            burst.record()
+            burst.record(route_of(request), 500)
             raise
         if response.status_code >= 500:
-            burst.record()
+            burst.record(route_of(request), response.status_code)
         return response
 
     @app.middleware("http")

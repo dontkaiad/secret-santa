@@ -34,15 +34,21 @@ read_env() {
   printf '%s' "$value"
 }
 
+# The texts follow the ops-group template (the same as ops/ops-notify.sh in heylark-infra):
+# "<emoji> <b>🎅 santa</b> <word>", a line of detail, parse_mode HTML. A good deploy is silent.
+esc() { printf '%s' "$1" | sed -e 's/&/\&amp;/g' -e 's/</\&lt;/g' -e 's/>/\&gt;/g'; }
+
 notify() {
-  local text="$1" token chat thread
+  local text="$1" silent="${2:-}" token chat thread
   token="$(read_env TG_LOG_BOT_TOKEN)"
   chat="$(read_env TG_LOG_CHAT_ID)"
   thread="$(read_env TG_LOG_THREAD_SANTA)"
   if ! [[ "$token" =~ ^[0-9]+:[A-Za-z0-9_-]+$ && "$chat" =~ ^-?[0-9]+$ ]]; then
     return 0
   fi
-  local args=(-d "chat_id=${chat}" --data-urlencode "text=${text}")
+  local args=(-d "chat_id=${chat}" -d "parse_mode=HTML" -d "disable_web_page_preview=true"
+              --data-urlencode "text=${text}")
+  [ -n "$silent" ] && args+=(-d "disable_notification=true")
   if [[ "$thread" =~ ^[0-9]+$ ]]; then
     args+=(-d "message_thread_id=${thread}")
   fi
@@ -62,7 +68,7 @@ on_failure() {
   local step
   step="$(cat "$stepfile" 2>/dev/null || true)"
   case "$step" in pull | build | recreate | healthcheck) ;; *) step=pull ;; esac
-  notify "🔴 santa деплой упал на ${short}, шаг: ${step}" || true
+  notify "❌ <b>🎅 santa</b> deploy failed"$'\n'"шаг: ${step} · <code>${short}</code>" || true
   exit "$rc"
 }
 trap on_failure ERR       # only a failing step; the refusals below exit on purpose and say nothing
@@ -87,4 +93,8 @@ fi
 git checkout --quiet --detach "$sha"
 echo "checked out ${sha:0:12}"
 SANTA_STEP_FILE="$stepfile" bash "$SANTA_DIR/deploy/remote-deploy.sh" "$sha"
-notify "✅ santa задеплоен: ${short}, healthy" || true
+subject="$(git log -1 --format=%s "$sha" 2>/dev/null | head -c 300 || true)"
+msg="✅ <b>🎅 santa</b> deployed"
+[ -n "$subject" ] && msg+=$'\n'"$(esc "$subject")"
+msg+=$'\n'"<code>${short}</code>"$'\n'"healthy"
+notify "$msg" silent || true

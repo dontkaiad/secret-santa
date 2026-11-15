@@ -146,10 +146,16 @@ if the chat is a forum; leave it out for a plain chat. The bot must be a member 
 | the draw was run | participants, unfilled cards, force yes/no |
 | a mailing did not reach everyone | failed and blocked counts |
 | the reminder task crashed | task name, exception class |
-| 5 server errors (5xx) within 5 minutes | the count |
+| 3 server errors (5xx) within 5 minutes | the count and the top 3 `METHOD route-template status ×n` pairs |
+| the 5xx stopped (10 quiet minutes) | `🟢 recovered` and the count since the burst began |
+
+Every message follows the ops-group template (`<emoji> <b>🎅 santa</b> · <word>`, a title line, an
+italic line; the same look as the other projects). The 5xx alert names ROUTE TEMPLATES
+(`POST /api/admin/participants/{pid}`), never the real path, and it is repeated only when the
+picture changes (a different set of top pairs, at most once a minute), not for more of the same.
 
 Alerts never contain names, Telegram ids, addresses, pairs, tokens or exception
-messages, only counters and class names. The same kind is sent at most once per 15
+messages, only counters, class names and route templates. The same kind is sent at most once per 15
 minutes (per process; the app runs a single worker), sending has a 5 s timeout and
 runs in the background, and any failure to send is swallowed, so alerts cannot break
 a request. A container that restarts in a loop sends one startup alert per restart.
@@ -160,8 +166,14 @@ The same three variables make the server tell the ops chat how each deploy went,
 `deploy/server-entry.sh` itself (nothing is stored in GitHub secrets, the token never leaves the
 server's `.env`):
 
-* `✅ santa задеплоен: <short sha>, healthy`
-* `🔴 santa деплой упал на <short sha>, шаг: <pull|build|recreate|healthcheck>`
+* `✅ 🎅 santa deployed`, the commit subject, `<short sha>`, `healthy` (silent)
+* `❌ 🎅 santa deploy failed`, `шаг: <pull|build|recreate|healthcheck> · <short sha>`
+
+Both follow the ops-group template (HTML). One more message comes from CI, because the server
+cannot say it: when the *Tests* workflow fails on `main`, the `notify-tests-failed` job in
+`deploy.yml` posts `❌ 🎅 santa deploy failed: tests failed, nothing was deployed`
+(through `dontkaiad/ops-notify`, pinned by SHA). It needs the GitHub secrets `TG_LOG_BOT_TOKEN` and
+`TG_LOG_CHAT_ID`; without them that notice is simply not sent, nothing else depends on them.
 
 `pull` is everything up to the build (git fetch and checkout, a missing `.env`), `build` is the
 image build, `recreate` is `up -d --force-recreate`, `healthcheck` is the wait for healthy and the
@@ -204,6 +216,7 @@ Repository **Settings > Secrets and variables > Actions**:
 | Secret | `SERVER_HOST` | server address |
 | Secret | `SERVER_USER` | the SSH user from step 3 |
 | Secret | `SSH_PRIVATE_KEY` | contents of `santa_ci_deploy` (the **private** file) |
+| Secret (optional) | `TG_LOG_BOT_TOKEN`, `TG_LOG_CHAT_ID` | the ops bot and chat, only for the "tests failed, nothing was deployed" notice |
 | Variable | `SERVER_KNOWN_HOSTS` | the server's host key line, e.g. output of `ssh-keyscan -t ed25519 <host>`; verify its fingerprint against `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub` run on the server |
 | Variable (optional) | `SERVER_PORT` | only if SSH is not on 22 |
 

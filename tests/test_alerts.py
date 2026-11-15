@@ -10,7 +10,8 @@ from fastapi.testclient import TestClient
 
 from app import migrate
 from app.alerts import (
-    BURST_COUNT, BURST_WINDOW, MIN_INTERVAL, TIMEOUT, Alerts, ErrorBurst, missing_required_env,
+    BURST_COUNT, BURST_MIN_GAP, BURST_QUIET, BURST_WINDOW, MIN_INTERVAL, TIMEOUT, Alerts, ErrorBurst,
+    format_alert, missing_required_env,
 )
 from app.config import Settings
 from app.main import create_app
@@ -208,7 +209,8 @@ def test_draw_alert_has_only_numbers_no_names_ids_or_pairs(make_world):
     pairs = w.pairs()
     assert len(ops.calls) == 1
     text = ops.texts[0]
-    assert "Участников: 5" in text and "не заполнено: 1" in text and "Force: да" in text
+    assert "участников: 5" in text and "не заполнено: 1" in text and "force: да" in text
+    assert text.startswith("🎲 <b>🎅 santa</b> · draw\nжеребьёвка выполнена")
     for name in NAMES.values():
         assert name not in text
     for giver, receiver in pairs.items():
@@ -223,7 +225,7 @@ def test_draw_alert_says_no_force_when_not_forced(make_world):
     w = make_world(alerts=make(ops))
     w.fill()
     w.draw()
-    assert "Force: нет" in ops.texts[0] and "не заполнено: 0" in ops.texts[0]
+    assert "force: нет" in ops.texts[0] and "не заполнено: 0" in ops.texts[0]
 
 
 def test_a_refused_draw_sends_nothing(make_world):
@@ -312,6 +314,7 @@ def test_mailing_alert_counts_failed_and_blocked_only(make_world):
     mailing = [t for t in ops.texts if "рассылка" in t]
     assert len(mailing) == 1
     assert "(failed): 1" in mailing[0] and "(blocked): 2" in mailing[0]
+    assert mailing[0].startswith("🟠 <b>🎅 santa</b> · warning\n")
     for name in NAMES.values():
         assert name not in mailing[0]
     for tg_id in NAMES:
@@ -356,17 +359,18 @@ def test_a_failing_reminder_task_alerts_with_names_of_classes_only(make_world):
 
 # --- the 5xx burst ----------------------------------------------------------------
 
-def test_five_server_errors_in_five_minutes_make_exactly_one_alert():
+def test_three_server_errors_in_five_minutes_make_exactly_one_alert():
+    assert BURST_COUNT == 3
     ops, clock = FakeOps(), Ticker()
     burst = ErrorBurst(make(ops, clock), clock)
     for _ in range(BURST_COUNT - 1):
-        burst.record()
+        burst.record("GET /api/me", 500)
     assert ops.calls == []
-    burst.record()
-    assert len(ops.calls) == 1 and "5xx" in ops.texts[0] and "5 за 5 мин" in ops.texts[0]
+    burst.record("GET /api/me", 500)
+    assert len(ops.calls) == 1 and "5xx" in ops.texts[0] and "3 за 5 мин" in ops.texts[0]
     for _ in range(20):
-        burst.record()
-    assert len(ops.calls) == 1                                  # one alert, then quiet for 15 minutes
+        burst.record("GET /api/me", 500)
+    assert len(ops.calls) == 1                                  # the same picture again: silent
 
 
 def test_slow_errors_do_not_add_up():
@@ -374,7 +378,7 @@ def test_slow_errors_do_not_add_up():
     burst = ErrorBurst(make(ops, clock), clock)
     for _ in range(10):
         burst.record()
-        clock.t += BURST_WINDOW / 2 + 1                         # never 5 inside one window
+        clock.t += BURST_WINDOW / 2 + 1                         # never 3 inside one window
     assert ops.calls == []
 
 
@@ -390,4 +394,180 @@ def test_real_500s_through_the_app_raise_one_alert_without_leaking_the_error():
     for _ in range(BURST_COUNT + 3):
         assert client.get("/api/me").status_code == 500
     assert len(ops.calls) == 1
-    assert "secret-detail" not in ops.texts[0] and "Анна" not in ops.texts[0] and "/api" not in ops.texts[0]
+    assert "secret-detail" not in ops.texts[0] and "Анна" not in ops.texts[0] and "1001" not in ops.texts[0]
+    assert "GET /api/me 500 ×3" in ops.texts[0]               # the route template and the status are named
+
+
+# --- the ops-group template --------------------------------------------------------
+
+def test_format_alert_is_the_ops_template():
+    assert format_alert("🔴", "error", "title", "body") == "🔴 <b>🎅 santa</b> · error\ntitle\n<i>body</i>"
+    assert format_alert("🟢", "recovered") == "🟢 <b>🎅 santa</b> · recovered"
+    assert "a &lt;b&gt; &amp; c" in format_alert("🟠", "warning", "a <b> & c")
+
+
+def test_every_event_uses_the_template_with_html_mode_and_the_santa_topic():
+    ops = FakeOps()
+    a = make(ops)
+    a.startup_failed("миграции", "OperationalError", ["DATABASE_URL"])
+    a.lock_not_set()
+    a.draw_done(5, 1, True)
+    a.mailing_problems("draw", 2, 1)
+    a.task_failed("reminder_tick", "RuntimeError")
+    a.error_burst(3, [("GET /api/me", 500, 3)])
+    a.burst_recovered(7)
+    assert len(ops.calls) == 7
+    for call in ops.calls:
+        assert call["parse_mode"] == "HTML" and call["message_thread_id"] == OPS_THREAD
+        assert call["text"].startswith(("🔴 <b>🎅 santa</b> · error\n", "🟠 <b>🎅 santa</b> · warning\n",
+                                        "🎲 <b>🎅 santa</b> · draw\n", "🟢 <b>🎅 santa</b> · recovered\n"))
+    words = [t.split("\n")[0].split(" · ")[1] for t in ops.texts]
+    assert words == ["error", "warning", "draw", "warning", "error", "error", "recovered"]
+
+
+def test_a_silent_alerts_sends_without_a_sound():
+    ops = FakeOps()
+    make(ops, silent=True).lock_not_set()
+    make(ops).lock_not_set()
+    assert ops.calls[0]["disable_notification"] is True and "disable_notification" not in ops.calls[1]
+
+
+# --- the 5xx burst: top pairs, repeat only on change, recovered ---------------------
+
+def burst_with(ops, clock):
+    return ErrorBurst(make(ops, clock), clock)
+
+
+def test_the_burst_names_the_top_three_route_status_pairs_and_nothing_else():
+    ops, clock = FakeOps(), Ticker()
+    burst = burst_with(ops, clock)
+    burst.record("POST /api/admin/draw", 500)
+    burst.record("POST /api/admin/draw", 500)
+    burst.record("GET /api/me", 502)
+    assert len(ops.calls) == 1
+    body = ops.texts[0].split("\n")[-1]
+    assert body == "<i>POST /api/admin/draw 500 ×2 · GET /api/me 502 ×1</i>"
+    assert ops.texts[0].startswith("🔴 <b>🎅 santa</b> · error\nвсплеск ошибок 5xx: 3 за 5 мин")
+
+
+def test_only_three_pairs_are_named():
+    ops, clock = FakeOps(), Ticker()
+    burst = burst_with(ops, clock)
+    for _ in range(3):
+        burst.record("GET /a", 500)
+    assert len(ops.calls) == 1
+    clock.t += 5
+    for route in ("GET /b", "GET /c", "GET /d"):                # three more pairs, inside the minimum gap: silent
+        burst.record(route, 500)
+    assert len(ops.calls) == 1
+    clock.t += BURST_MIN_GAP
+    burst.record("GET /a", 500)                                 # four different pairs are in the window now
+    assert len(ops.calls) == 2
+    assert ops.texts[1].count("×") == 3 and "GET /d" not in ops.texts[1]
+
+
+def test_the_same_picture_is_not_repeated_but_a_changed_one_is():
+    ops, clock = FakeOps(), Ticker()
+    burst = burst_with(ops, clock)
+    for _ in range(3):
+        burst.record("GET /api/me", 500)
+    assert len(ops.calls) == 1
+    clock.t += 5
+    burst.record("GET /api/me", 500)                            # more of the same: silent
+    assert len(ops.calls) == 1
+    burst.record("POST /api/admin/draw", 503)                   # a new pair, but inside the minimum gap
+    assert len(ops.calls) == 1
+    clock.t += BURST_MIN_GAP
+    burst.record("POST /api/admin/draw", 503)                   # the picture changed: ONE more alert
+    assert len(ops.calls) == 2 and "POST /api/admin/draw 503" in ops.texts[1]
+    burst.record("POST /api/admin/draw", 503)
+    assert len(ops.calls) == 2
+    clock.t += BURST_MIN_GAP * 3                                # long after the last alert, the SAME picture
+    burst.record("GET /api/me", 500)
+    burst.record("POST /api/admin/draw", 503)
+    assert len(ops.calls) == 2                                  # still silent: only a change is repeated
+
+
+def test_recovered_after_ten_quiet_minutes_and_only_once():
+    ops, clock = FakeOps(), Ticker()
+    burst = burst_with(ops, clock)
+    for _ in range(3):
+        burst.record("GET /api/me", 500)
+    clock.t += BURST_QUIET - 1
+    burst.tick()
+    assert len(ops.calls) == 1                                  # not yet
+    clock.t += 1
+    burst.tick()
+    assert len(ops.calls) == 2
+    assert ops.texts[1].startswith("🟢 <b>🎅 santa</b> · recovered\nошибки 5xx прекратились (тихо 10 мин)")
+    assert "за время сбоя: 3" in ops.texts[1]
+    clock.t += BURST_QUIET
+    burst.tick()
+    assert len(ops.calls) == 2                                  # once
+
+
+def test_an_error_inside_the_quiet_time_postpones_the_recovery():
+    ops, clock = FakeOps(), Ticker()
+    burst = burst_with(ops, clock)
+    for _ in range(3):
+        burst.record("GET /api/me", 500)
+    clock.t += BURST_QUIET - 10
+    burst.record("GET /api/me", 500)
+    clock.t += 20
+    burst.tick()
+    assert len(ops.calls) == 1
+    clock.t += BURST_QUIET
+    burst.tick()
+    assert len(ops.calls) == 2 and "за время сбоя: 4" in ops.texts[1]
+
+
+def test_a_new_burst_after_the_recovery_alerts_again():
+    ops, clock = FakeOps(), Ticker()
+    burst = burst_with(ops, clock)
+    for _ in range(3):
+        burst.record("GET /api/me", 500)
+    clock.t += BURST_QUIET
+    burst.tick()
+    clock.t += 3600
+    for _ in range(3):
+        burst.record("GET /api/me", 500)
+    assert len(ops.calls) == 3 and "всплеск" in ops.texts[2]
+
+
+def test_the_alert_carries_route_templates_never_the_real_path_or_the_error_text():
+    class Broken(FakeAdapter):
+        def get_tg_id(self, request):
+            raise RuntimeError("secret-detail 1001 Анна")
+
+    ops = FakeOps()
+    app = create_app(Settings(site_url=SITE, profiles_lock_at=None, allow_dev_auth=True), Broken(NAMES),
+                     lambda: None, alerts=make(ops))
+
+    @app.get("/api/boom/{item}")
+    def boom(item: str):
+        raise RuntimeError("secret-detail " + item)
+
+    client = TestClient(app, base_url=SITE, raise_server_exceptions=False)
+    for _ in range(3):
+        assert client.get("/api/boom/7654321-token-xyz").status_code == 500
+    assert len(ops.calls) == 1
+    text = ops.texts[0]
+    assert "GET /api/boom/{item} 500 ×3" in text
+    assert "7654321" not in text and "token-xyz" not in text and "secret-detail" not in text
+
+
+def test_a_missing_route_is_named_as_unmatched():
+    ops, clock = FakeOps(), Ticker()
+    burst = burst_with(ops, clock)
+    for _ in range(3):
+        burst.record()
+    assert "(unmatched) 500 ×3" in ops.texts[0]
+
+
+def test_the_app_with_enabled_alerts_starts_and_stops_its_burst_loop_cleanly():
+    ops = FakeOps()
+    app = create_app(Settings(site_url=SITE, profiles_lock_at=None, allow_dev_auth=True), FakeAdapter(NAMES),
+                     lambda: None, alerts=make(ops))
+    with TestClient(app, base_url=SITE) as client:
+        assert client.get("/api/me").status_code in (200, 401, 403)
+    assert ops.calls == []

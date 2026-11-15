@@ -271,7 +271,7 @@ def test_going_back_to_an_older_commit_is_refused_here(server):
 FAKE_CURL = textwrap.dedent(r"""
     #!/usr/bin/env bash
     n=$(( $(ls "$FAKE_DIR"/curl_args_* 2>/dev/null | wc -l) + 1 ))
-    printf '%s\n' "$@" > "$FAKE_DIR/curl_args_$n"
+    printf '%s\0' "$@" > "$FAKE_DIR/curl_args_$n"      # NUL-separated: a message can have several lines
     cat > "$FAKE_DIR/curl_stdin_$n"
     [ -f "$FAKE_DIR/curl_exit" ] && exit "$(cat "$FAKE_DIR/curl_exit")"
     exit 0
@@ -279,8 +279,9 @@ FAKE_CURL = textwrap.dedent(r"""
 
 TOKEN = "123456:OPS-TOKEN-abc_DEF"
 OPS = f"TG_LOG_BOT_TOKEN={TOKEN}\nTG_LOG_CHAT_ID=-1001234567890\nTG_LOG_THREAD_SANTA=42\n"
-SUCCESS = re.compile(r"^✅ santa задеплоен: [0-9a-f]{7}, healthy$")
-FAILURE = re.compile(r"^🔴 santa деплой упал на [0-9a-f]{7}, шаг: (pull|build|recreate|healthcheck)$")
+# the ops-group template: "<emoji> <b>🎅 santa</b> <word>", a detail line, parse_mode HTML
+SUCCESS = re.compile(r"^✅ <b>🎅 santa</b> deployed\n.+\n<code>[0-9a-f]{7}</code>\nhealthy$")
+FAILURE = re.compile(r"^❌ <b>🎅 santa</b> deploy failed\nшаг: (pull|build|recreate|healthcheck) · <code>[0-9a-f]{7}</code>$")
 
 
 @pytest.fixture()
@@ -319,7 +320,7 @@ def sent(fake):
     """Every message curl was asked to send: (args, stdin, text)."""
     out = []
     for args_file in sorted(fake.glob("curl_args_*")):
-        args = args_file.read_text().splitlines()
+        args = args_file.read_text().split("\0")[:-1]
         stdin = (fake / args_file.name.replace("args", "stdin")).read_text()
         text = next(a[len("text="):] for a in args if a.startswith("text="))
         out.append((args, stdin, text))
@@ -331,8 +332,9 @@ def test_a_good_deploy_says_so_with_only_the_short_sha(full):
     r = deploy(full)
     assert r.returncode == 0, r.stderr
     [(args, stdin, text)] = sent(fake)
-    assert SUCCESS.match(text) and text == f"✅ santa задеплоен: {sha[:7]}, healthy"
+    assert SUCCESS.match(text) and text == f"✅ <b>🎅 santa</b> deployed\nc1\n<code>{sha[:7]}</code>\nhealthy"
     assert "chat_id=-1001234567890" in args and "message_thread_id=42" in args
+    assert "parse_mode=HTML" in args and "disable_notification=true" in args        # HTML, and no sound
     assert "--max-time" in args and args[args.index("--max-time") + 1] == "10"
 
 
@@ -399,7 +401,8 @@ def test_a_failed_step_is_reported_by_name_and_the_exit_code_stays(full, marker,
     r = deploy(full)
     assert r.returncode == 1                                      # unchanged by the message
     [(args, stdin, text)] = sent(fake)
-    assert text == f"🔴 santa деплой упал на {sha[:7]}, шаг: {step}"
+    assert text == f"❌ <b>🎅 santa</b> deploy failed\nшаг: {step} · <code>{sha[:7]}</code>"
+    assert FAILURE.match(text) and "disable_notification=true" not in args           # a failure makes a sound
     assert "DEPLOY OK" not in r.stdout
 
 
@@ -409,7 +412,7 @@ def test_an_unhealthy_container_is_reported_as_the_healthcheck_step(full):
     r = deploy(full)
     assert r.returncode == 1
     [(*_, text)] = sent(fake)
-    assert text == f"🔴 santa деплой упал на {sha[:7]}, шаг: healthcheck"
+    assert text == f"❌ <b>🎅 santa</b> deploy failed\nшаг: healthcheck · <code>{sha[:7]}</code>"
     assert "fake log line two" in r.stderr                        # the red build still shows the log
 
 
@@ -419,7 +422,7 @@ def test_a_failed_git_step_is_reported_as_pull(full):
     r = deploy(full)
     assert r.returncode != 0
     [(*_, text)] = sent(fake)
-    assert text == f"🔴 santa деплой упал на {sha[:7]}, шаг: pull"
+    assert text == f"❌ <b>🎅 santa</b> deploy failed\nшаг: pull · <code>{sha[:7]}</code>"
 
 
 def test_a_refusal_is_not_a_failed_deploy_and_says_nothing(full):
