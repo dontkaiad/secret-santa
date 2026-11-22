@@ -47,7 +47,7 @@ def story(make_world, caplog):
         "again": look("again", "POST", "/api/giftee/sent", 1002, {"tracking": "TRK-AGAIN"}),
     }
     for user in EVERYONE:
-        for path in ("/api/state", "/api/me", "/api/giftee"):
+        for path in ("/api/state", "/api/me", "/api/giftee", "/api/gift"):
             look(f"read {path}", "GET", path, user)
     look("status", "GET", "/api/admin/status", ADMIN)
     look("resend", "POST", "/api/admin/notify/resend", ADMIN, {"kind": "gift_sent"})
@@ -96,10 +96,18 @@ def test_it_is_only_in_the_one_column_of_the_giver_s_row(story):
 
 
 def test_no_answer_to_anyone_else_has_it_and_no_answer_has_a_refused_one(story):
+    pairs = story["pairs"]
     for label, user, status, text in story["seen"]:
         own_screen = label in ("read /api/giftee", "mark", "xss", "again") and user in (1002, 1003)
         if own_screen:
             continue                                                                   # the giver's own answers
+        if label == "read /api/gift" and user in (pairs[1002], pairs[1003]):
+            own = MARK if user == pairs[1002] else XSS                                 # a receiver: only their own gift
+            assert own in text.replace("\\u003c", "<").replace("\\u003e", ">"), (label, user)
+            assert [m for m in contains(text) if m not in (MARK, XSS, "PRIVATE-001", "TRK-XSS")] == [], user
+            other = XSS if own == MARK else MARK
+            assert other not in text and ("TRK-XSS" if other == XSS else "PRIVATE-001") not in text, user
+            continue
         assert not contains(text), (label, user)
 
 
@@ -152,4 +160,5 @@ def test_a_reset_leaves_no_trace_in_any_table(story):
         assert not contains(dump), row["tablename"]
     for user in EVERYONE:
         assert not contains(w.get("/api/giftee", user).text)
+        assert not contains(w.get("/api/gift", user).text)
         assert not contains(w.get("/api/admin/status", ADMIN).text)

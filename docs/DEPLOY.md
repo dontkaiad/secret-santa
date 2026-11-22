@@ -55,6 +55,10 @@ push to main ──► workflow "Tests" (backend, frontend, image, secret scan)
   link, to `https://t.17track.net/ru#nums=<number>` (the number only percent-encoded; the template is one
   constant in `frontend/src/trackingLink.js` and one in `app/notify.py`, a test keeps them equal). It opens
   on a click only: neither the site nor the app ever contacts 17track, and the CSP is unchanged.
+  The receiver also sees a "a gift was sent to you" block on the home screen (date, number, copy, parcel
+  link), fed by `GET /api/gift`: it finds the row by `receiver_tg_id` = the session's user and returns only
+  `{sent, sent_at, tracking}`, never the giver or anything pointing at them; before the draw and before the
+  gift is sent it is `{false, null, null}` for everyone, so the block simply does not exist.
 
 ## One-time setup
 

@@ -163,6 +163,20 @@ def giftee(request: Request, tg_id: int = Depends(current_user),
     }
 
 
+@router.get("/gift")
+def incoming_gift(tg_id: int = Depends(current_user), conn: psycopg.Connection = Depends(get_conn)):
+    """What the CALLER, as a receiver, may know about the gift that is coming to them: whether it was
+    sent, when, and the tracking number the giver typed. Nothing else, ever: no id of the giver, no name,
+    no card, no flag that says anything about who it is. The row is found by receiver_tg_id = the
+    session's user; there is no parameter to vary. Always the same three keys: before the draw, before
+    the gift is sent, and for someone nobody gives to, the answer is the same {sent: false, null, null}."""
+    row = conn.execute(
+        "SELECT gift_status, sent_at, tracking FROM draw WHERE receiver_tg_id = %s", (tg_id,)).fetchone()
+    if row is None or row["gift_status"] != "sent":
+        return {"sent": False, "sent_at": None, "tracking": None}
+    return {"sent": True, "sent_at": iso(row["sent_at"]), "tracking": row["tracking"]}
+
+
 @router.post("/giftee/sent")
 def mark_sent(body: SentBody, request: Request, tasks: BackgroundTasks,
               tg_id: int = Depends(current_user), now: datetime = Depends(get_now),

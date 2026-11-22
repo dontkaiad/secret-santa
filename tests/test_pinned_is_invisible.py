@@ -36,7 +36,7 @@ def story(make_world, caplog, pinned):
         return r
 
     for user in USERS:
-        for path in ("/api/state", "/api/me", "/api/giftee"):
+        for path in ("/api/state", "/api/me", "/api/giftee", "/api/gift"):
             look(f"before {path} {user}", "GET", path, user)
     look("health", "GET", "/health")
     look("status before", "GET", "/api/admin/status", ADMIN)
@@ -44,7 +44,7 @@ def story(make_world, caplog, pinned):
     w.clock.now = AFTER_LOCK
     look("draw", "POST", "/api/admin/draw", ADMIN, {"force": False})
     for user in USERS:
-        for path in ("/api/state", "/api/me", "/api/giftee"):
+        for path in ("/api/state", "/api/me", "/api/giftee", "/api/gift"):
             look(f"after {path} {user}", "GET", path, user)
     look("status after", "GET", "/api/admin/status", ADMIN)
     look("draw again", "POST", "/api/admin/draw", ADMIN, {"force": True})

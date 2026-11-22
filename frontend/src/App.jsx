@@ -9,6 +9,7 @@ import Snow from './components/Snow.jsx';
 import Trees from './components/Trees.jsx';
 import TabBar from './components/TabBar.jsx';
 import Home from './screens/Home.jsx';
+import IncomingGift from './components/IncomingGift.jsx';
 import MyCard from './screens/MyCard.jsx';
 import Giftee from './screens/Giftee.jsx';
 import Admin from './screens/Admin.jsx';
@@ -74,7 +75,7 @@ export default function App({ api = defaultApi, redirect = goToLogin }) {
       ...(state.is_admin ? [{ id: 'admin', label: TEXT.tabs.admin }] : []),
     ];
     const screens = {
-      home: <Home state={state} />,
+      home: <><IncomingGift state={state} api={api} /><Home state={state} /></>,
       card: <MyCard state={state} api={api} onDirtyChange={setDirty} />,
       giftee: <Giftee state={state} api={api} />,
       admin: <Admin state={state} api={api} />,

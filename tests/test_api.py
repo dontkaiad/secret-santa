@@ -21,6 +21,7 @@ ENDPOINTS = [
     ("PUT", "/api/me", False),
     ("GET", "/api/giftee", False),
     ("POST", "/api/giftee/sent", False),
+    ("GET", "/api/gift", False),
     ("GET", "/api/admin/status", True),
     ("POST", "/api/admin/draw", True),
     ("POST", "/api/admin/reset", True),
@@ -304,7 +305,10 @@ def test_only_one_route_has_a_path_parameter_and_it_is_write_only(world):
 
 def test_get_routes_are_an_explicit_allowlist(world):
     gets = {r.path for r in world.app.routes if "GET" in getattr(r, "methods", ())}
-    assert gets == {"/health", "/api/state", "/api/me", "/api/giftee", "/api/admin/status"}
+    # /api/gift is the one route that reads the draw by RECEIVER: it gives a receiver only the facts about
+    # the gift coming to them (sent?, when, tracking number) and never the giver or anything that points
+    # to the giver. /api/giftee is the other direction (a giver's own giftee). Neither takes an id.
+    assert gets == {"/health", "/api/state", "/api/me", "/api/giftee", "/api/gift", "/api/admin/status"}
 
 
 def test_giftee_without_assignment(world):
