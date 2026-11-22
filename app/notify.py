@@ -18,6 +18,7 @@ import time
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Callable, Dict, Iterable, List, Optional, Sequence, Union
+from urllib.parse import quote
 
 import httpx
 import psycopg
@@ -118,10 +119,22 @@ def draw_done_text(settings: Settings) -> str:
     return f"🎄 {head}, заходи на сайт.{_link(settings)}"
 
 
+# The page that follows a parcel. The ONLY place the address is written on the backend; it is the same
+# one as TRACK_URL_TEMPLATE in frontend/src/trackingLink.js (a test keeps the two equal).
+TRACK_URL_TEMPLATE = "https://t.17track.net/ru#nums="
+
+
+def tracking_url(tracking: str) -> str:
+    """Scheme, host and path come from the template; the number only ever as a percent-encoded value
+    after "#nums=", so nothing typed by a person can change where the link goes."""
+    return TRACK_URL_TEMPLATE + quote(tracking, safe="")
+
+
 def gift_sent_text(settings: Settings, tracking: Optional[str] = None) -> str:
     """Plain text, no parse_mode (see BotApiSender.send): a tracking number may hold any
-    character and is shown as typed. Never names the giver."""
-    track = f"\nТрек-номер: {tracking}" if tracking else ""
+    character and is shown as typed, then once more as a link to follow the parcel.
+    Never names the giver."""
+    track = f"\nТрек-номер: {tracking}\nПроверить посылку: {tracking_url(tracking)}" if tracking else ""
     return f"🎁 Твой тайный санта отправил тебе подарок. Жди посылку!{track}{_link(settings)}"
 
 

@@ -1,8 +1,11 @@
 """The tracking number a giver may add when marking a gift as sent."""
+from urllib.parse import unquote, urlsplit
+
 import pytest
 
 from app.notify import gift_sent_text
 from tests.support import ADMIN, NAMES
+from tests.test_tracking_link import HOSTILE
 
 TRACK = "RB123456789CN"
 
@@ -112,6 +115,36 @@ def test_the_message_is_plain_text_and_special_characters_arrive_as_typed(drawn)
     assert f"Трек-номер: {odd}" in payload["text"]
 
 
+def test_the_message_that_is_really_sent_has_the_number_and_a_link_to_follow_the_parcel(drawn):
+    receiver = drawn.pairs()[1002]
+    sent(drawn, tracking=TRACK)
+    (chat, text), = drawn.bot.requests
+    assert chat == receiver
+    lines = text.split("\n")
+    assert lines[1] == f"Трек-номер: {TRACK}"
+    assert lines[2] == "Проверить посылку: https://t.17track.net/ru#nums=RB123456789CN"
+    assert "parse_mode" not in drawn.bot.payloads[0] and "entities" not in drawn.bot.payloads[0]
+    assert NAMES[1002] not in text
+
+
+@pytest.mark.parametrize("value", HOSTILE)
+def test_whatever_the_giver_typed_the_link_that_reaches_the_bot_only_carries_it_encoded(drawn, value):
+    assert sent(drawn, tracking=value).status_code == 200
+    text = drawn.bot.requests[0][1]
+    assert f"Трек-номер: {value}" in text
+    link = text.split("\n")[2].removeprefix("Проверить посылку: ")
+    parts = urlsplit(link)
+    assert (parts.scheme, parts.netloc, parts.path, parts.query) == ("https", "t.17track.net", "/ru", "")
+    assert unquote(parts.fragment[len("nums="):]) == value and parts.fragment.startswith("nums=")
+    assert "parse_mode" not in drawn.bot.payloads[0]
+
+
+def test_a_message_without_a_tracking_has_no_link_line(drawn):
+    sent(drawn)
+    assert drawn.bot.requests[0][1] == gift_sent_text(drawn.settings)
+    assert "17track" not in drawn.bot.requests[0][1]
+
+
 def test_a_resend_by_the_organizer_carries_the_tracking_too(drawn):
     receiver = drawn.pairs()[1002]
     drawn.bot.always[receiver] = "forbidden"            # the receiver has not pressed /start yet
@@ -119,7 +152,8 @@ def test_a_resend_by_the_organizer_carries_the_tracking_too(drawn):
     drawn.bot.always.pop(receiver)
     drawn.bot.requests.clear()
     assert drawn.call("POST", "/api/admin/notify/resend", ADMIN, json={"kind": "gift_sent"}).status_code == 200
-    assert [(c, f"Трек-номер: {TRACK}" in t) for c, t in drawn.bot.requests] == [(receiver, True)]
+    assert [(c, f"Трек-номер: {TRACK}" in t, "t.17track.net/ru#nums=RB123456789CN" in t)
+            for c, t in drawn.bot.requests] == [(receiver, True, True)]
 
 
 def test_each_receiver_gets_only_their_own_tracking(drawn):
