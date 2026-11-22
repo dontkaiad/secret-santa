@@ -142,7 +142,7 @@ def test_state_shape_and_no_card_contents(world):
     assert r.status_code == 200
     body = r.json()
     assert set(body) == {"now", "phase", "profiles_locked", "lock_at", "draw_at", "drawn_at", "gift_deadline",
-                         "event_name", "budget", "is_admin", "participants"}
+                         "timezone", "event_name", "budget", "is_admin", "participants"}
     assert body["drawn_at"] is None
     assert body["now"] == "2026-12-01T10:00:00Z" and body["lock_at"] == "2026-12-01T12:00:00Z"
     assert body["phase"] == "collecting" and body["is_admin"] is False
@@ -152,6 +152,11 @@ def test_state_shape_and_no_card_contents(world):
     assert all(p["ready"] for p in body["participants"])
     for marker in ("секрет-", "улица-", "фио-"):
         assert marker not in r.text
+
+
+def test_state_names_the_zone_dates_are_shown_in(make_world):
+    assert make_world().get("/api/state", 1002).json()["timezone"] == "Europe/Moscow"
+    assert make_world(display_timezone="Asia/Tokyo").get("/api/state", 1002).json()["timezone"] == "Asia/Tokyo"
 
 
 def test_state_ready_flag_and_admin_flag(world):
@@ -604,7 +609,7 @@ def test_state_after_the_draw_still_has_no_pairs_and_no_admin_data(world):
     for user in (1002, ADMIN):
         r = world.get("/api/state", user)
         assert set(r.json()) == {"now", "phase", "profiles_locked", "lock_at", "draw_at", "drawn_at", "gift_deadline",
-                                 "event_name", "budget", "is_admin", "participants"}
+                                 "timezone", "event_name", "budget", "is_admin", "participants"}
         assert all(set(p) == {"name", "ready", "is_me"} for p in r.json()["participants"])
         assert not re.search(r"giver|receiver|assigned|incomplete|undelivered|notif", r.text)
         for giver, receiver in pairs.items():

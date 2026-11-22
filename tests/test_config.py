@@ -148,3 +148,33 @@ def test_secrets_are_not_in_settings_repr():
     text = repr(s)
     for secret in ("SECRET-TOKEN-xyz", "sess-secret", "db-password", "auth-password"):
         assert secret not in text
+
+
+# --- DISPLAY_TIMEZONE ----------------------------------------------------------
+
+def test_display_timezone_defaults_to_moscow():
+    assert load_settings({}).display_timezone == "Europe/Moscow"
+    assert load_settings({"DISPLAY_TIMEZONE": ""}).display_timezone == "Europe/Moscow"
+    assert load_settings({"DISPLAY_TIMEZONE": "  "}).display_timezone == "Europe/Moscow"
+
+
+@pytest.mark.parametrize("name", ["UTC", "Asia/Tokyo", "America/New_York", "Europe/Moscow"])
+def test_display_timezone_accepts_iana_names(name):
+    assert load_settings({"DISPLAY_TIMEZONE": f" {name} "}).display_timezone == name
+
+
+@pytest.mark.parametrize("raw", ["Mars/Base", "Moscow", "Europe", "+03:00", "MSK-3", "../etc/passwd", "/etc/passwd", "a\x00b"])
+def test_display_timezone_rejects_anything_else_with_a_clear_message(raw):
+    with pytest.raises(ConfigError) as exc:
+        load_settings({"DISPLAY_TIMEZONE": raw})
+    assert "DISPLAY_TIMEZONE must be an IANA timezone name" in str(exc.value)
+    assert "Europe/Moscow" in str(exc.value)
+
+def test_display_timezone_error_does_not_depend_on_the_value():
+    """Same words for every bad value: nothing from the input is echoed back."""
+    messages = set()
+    for raw in ("Mars/Base", "secret-looking-value", "/etc/passwd"):
+        with pytest.raises(ConfigError) as exc:
+            load_settings({"DISPLAY_TIMEZONE": raw})
+        messages.add(str(exc.value))
+    assert len(messages) == 1

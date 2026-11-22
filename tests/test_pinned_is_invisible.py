@@ -179,7 +179,7 @@ def test_a_malformed_setting_is_reported_to_the_alert_by_class_only(monkeypatch)
     from app.main import create_app
     monkeypatch.setenv("SANTA_PINNED_PAIRS", "not-a-pair")
     ops = FakeOps()
-    with pytest.raises(Exception):
+    with pytest.raises(SystemExit):                  # a plain refusal, not a traceback
         create_app(alerts=make_alerts(ops))
     assert ops.texts and "ConfigError" in ops.texts[0]
     assert not WORDS.search(repr(ops.texts)) and "not-a-pair" not in repr(ops.texts)

@@ -6,9 +6,11 @@ import os
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import List, Mapping, Optional, Tuple
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 
 _TRUE = ("1", "true", "yes")
+DEFAULT_DISPLAY_TIMEZONE = "Europe/Moscow"
 
 
 class ConfigError(ValueError):
@@ -41,6 +43,22 @@ def parse_moment(raw: str, name: str) -> Optional[datetime]:
     if moment.tzinfo is None or moment.utcoffset() is None:
         raise ConfigError(f"{name} must include a timezone offset, e.g. +03:00 or Z")
     return moment.astimezone(timezone.utc)
+
+
+def parse_display_timezone(raw: str) -> str:
+    """The IANA zone every date on the site is shown in (empty: Europe/Moscow).
+
+    Checked at startup, so a typo is a clear refusal and not a page that breaks later.
+    The message does not echo the value.
+    """
+    name = raw or DEFAULT_DISPLAY_TIMEZONE
+    try:
+        return ZoneInfo(name).key
+    except (ZoneInfoNotFoundError, ValueError, OSError):
+        raise ConfigError(
+            "DISPLAY_TIMEZONE must be an IANA timezone name such as Europe/Moscow or UTC "
+            "(leave it empty for Europe/Moscow)"
+        )
 
 
 def parse_admin_ids(raw: str) -> List[int]:
@@ -84,6 +102,8 @@ class Settings:
     draw_at: Optional[datetime] = None
     gift_deadline: Optional[datetime] = None
     reminder_hours_before_lock: int = 48
+    # The zone dates are SHOWN in (a name, e.g. "Europe/Moscow"); moments stay UTC everywhere else.
+    display_timezone: str = DEFAULT_DISPLAY_TIMEZONE
     static_dir: str = ""
     auto_draw: bool = False
     pinned_pairs: List[Tuple[int, int]] = field(default_factory=list, repr=False)
@@ -148,6 +168,7 @@ def load_settings(env: Optional[Mapping[str, str]] = None) -> Settings:
         gift_deadline=parse_moment(get("GIFT_DEADLINE"), "GIFT_DEADLINE"),
         reminder_hours_before_lock=_parse_hours(get("REMINDER_HOURS_BEFORE_LOCK")),
         auto_draw=_parse_auto_draw(get("AUTO_DRAW")),
+        display_timezone=parse_display_timezone(get("DISPLAY_TIMEZONE")),
         static_dir=get("STATIC_DIR", "frontend/dist"),
         pinned_pairs=parse_pinned_pairs(get("SANTA_PINNED_PAIRS")),
     )

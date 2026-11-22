@@ -272,7 +272,7 @@ def test_startup_with_a_broken_adapter_alerts_then_fails_as_before(monkeypatch):
 def test_startup_with_a_malformed_value_alerts_with_the_class_only(monkeypatch):
     monkeypatch.setenv("PROFILES_LOCK_AT", "garbage-value-123")
     ops = FakeOps()
-    with pytest.raises(Exception):
+    with pytest.raises(SystemExit):                  # a plain refusal, not a traceback
         create_app(alerts=make(ops))
     assert "ConfigError" in ops.texts[0] and "garbage-value-123" not in ops.texts[0]
 

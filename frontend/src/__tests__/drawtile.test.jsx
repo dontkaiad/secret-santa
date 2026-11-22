@@ -41,7 +41,8 @@ describe('the draw tile on the home screen', () => {
     expect(container.querySelector('.draw-when')).toBeNull();
   });
 
-  it('shows the moments in the viewer timezone and names the zone', () => {
+  it('shows the moments in the site zone (Moscow by default) and names it', () => {
+    expect(formatMoment('2026-12-03T09:30:00Z')).toMatch(/3 декабря 2026.*12:30 МСК/);
     expect(formatMoment('2026-12-03T09:30:00Z', { timeZone: 'UTC' })).toMatch(/3 декабря 2026.*09:30.*UTC/);
     expect(formatMoment('2026-12-03T09:30:00Z', { timeZone: 'Asia/Tokyo' })).toMatch(/18:30/);
     const { container } = render(<Home state={{ ...STATE, phase: 'drawn', drawn_at: '2026-12-03T09:30:00Z' }} />);

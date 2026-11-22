@@ -80,6 +80,8 @@ def state(request: Request, tg_id: int = Depends(current_user),
         # When the draw happened: a moment only, for every participant. Nothing about who got whom.
         "drawn_at": iso(settings_row["drawn_at"]) if done else None,
         "gift_deadline": iso(settings.gift_deadline),
+        # The zone the page shows every date in (a name); the moments above stay UTC.
+        "timezone": settings.display_timezone,
         "event_name": settings.event_name,
         "budget": settings.budget,
         "is_admin": tg_id in settings.admin_tg_ids,

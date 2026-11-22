@@ -8,6 +8,7 @@ import asyncio
 import contextlib
 import logging
 import os
+import sys
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from typing import Callable, Optional
@@ -21,7 +22,7 @@ from app import db, errors
 from app.alerts import Alerts, ErrorBurst, missing_required_env
 from app.auth import load_adapter
 from app.auth.base import AuthAdapter
-from app.config import Settings, load_settings, warn_about_settings
+from app.config import ConfigError, Settings, load_settings, warn_about_settings
 from app.notify import BotApiSender, Notifier
 from app.reminders import TICK_SECONDS, reminder_tick
 from app.routes import admin, public
@@ -55,8 +56,10 @@ def create_app(
     alerts = alerts if alerts is not None else Alerts.from_env()
     try:
         settings = settings or load_settings()
-    except Exception as exc:                  # a malformed value: say so, then fail as before
+    except Exception as exc:                  # a malformed value: say so, then fail
         alerts.startup_failed("настройки", type(exc).__name__, missing_required_env())
+        if isinstance(exc, ConfigError):      # a plain refusal with the reason, no traceback
+            sys.exit(f"Santa did not start: {exc}")
         raise
     warn_about_settings(settings, logger)
     if settings.profiles_lock_at is None and not settings.allow_dev_auth:

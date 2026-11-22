@@ -12,11 +12,12 @@ export default function Home({ state }) {
   const D = TEXT.home.draw;
   // Planned: the organizer starts the draw by hand, so the date is a plan, not a promise.
   const moment = drawn ? state.drawn_at : state.draw_at;
-  const when = moment ? formatMoment(moment) : '';             // '' for a missing or broken moment
+  const zone = { timeZone: state.timezone };
+  const when = moment ? formatMoment(moment, zone) : '';           // '' for a missing or broken moment
   const drawLine = drawn ? when : (when ? D.planned(when) : D.noDate);
   const facts = [
     state.budget ? [TEXT.home.budget, state.budget, ''] : null,
-    state.gift_deadline ? [TEXT.home.deadline, formatMoment(state.gift_deadline), ' date'] : null,
+    state.gift_deadline ? [TEXT.home.deadline, formatMoment(state.gift_deadline, zone), ' date'] : null,
   ].filter(Boolean);
   // The tiles on the left (title, clock, the draw, facts) set how many rows the list of players
   // spans, so the grid never has an empty cell.

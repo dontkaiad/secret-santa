@@ -220,7 +220,8 @@ describe('MyCard: locked', () => {
     expect(screen.getByText('чай')).toBeInTheDocument();
   });
 
-  it('formats the lock moment in the viewer timezone and names the zone', () => {
+  it('formats the lock moment in the site zone and names it', () => {
+    expect(formatMoment('2026-12-02T12:00:00Z')).toMatch(/2 декабря 2026.*15:00 МСК/);
     expect(formatMoment('2026-12-02T12:00:00Z', { timeZone: 'UTC' })).toMatch(/2 декабря 2026.*12:00.*UTC/);
     expect(formatMoment('2026-12-02T12:00:00Z', { timeZone: 'Asia/Tokyo' })).toMatch(/21:00/);
     expect(formatMoment('garbage')).toBe('');

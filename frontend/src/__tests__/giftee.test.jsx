@@ -42,7 +42,7 @@ describe('Giftee: before the draw', () => {
 });
 
 describe('Giftee: the card', () => {
-  it('shows name, likes, dislikes, address, budget and deadline in the viewer timezone', async () => {
+  it('shows name, likes, dislikes, address, budget and deadline in the site zone', async () => {
     render(<Giftee api={fakeApi()} />);
     expect(await screen.findByRole('heading', { name: 'Вера' })).toBeInTheDocument();
     expect(screen.getByText(/сладкое/)).toBeInTheDocument();

@@ -10,7 +10,8 @@ const G = TEXT.giftee;
 // Everything here comes from GET /api/giftee: the caller's own giftee, nothing
 // else. Who gives to the caller is never known to the page. All values are
 // rendered as text.
-export default function Giftee({ api = defaultApi }) {
+export default function Giftee({ api = defaultApi, state }) {
+  const zone = { timeZone: state && state.timezone };      // dates are shown in the site's zone
   const [data, setData] = useState(null);
   const [loadError, setLoadError] = useState(null);
   const [confirming, setConfirming] = useState(false);
@@ -135,7 +136,7 @@ export default function Giftee({ api = defaultApi }) {
             <section className="panel terms-tile">
               <dl className="terms">
                 {data.budget ? (<><dt>{G.budget}</dt><dd>{data.budget}</dd></>) : null}
-                {data.gift_deadline ? (<><dt>{G.deadline}</dt><dd>{formatMoment(data.gift_deadline)}</dd></>) : null}
+                {data.gift_deadline ? (<><dt>{G.deadline}</dt><dd>{formatMoment(data.gift_deadline, zone)}</dd></>) : null}
               </dl>
             </section>
           ) : null}
@@ -144,7 +145,7 @@ export default function Giftee({ api = defaultApi }) {
             {isSent ? (
               <>
                 <p className="sent-badge">{G.sent}</p>
-                {data.sent_at ? <p className="muted small">{G.sentAt(formatMoment(data.sent_at))}</p> : null}
+                {data.sent_at ? <p className="muted small">{G.sentAt(formatMoment(data.sent_at, zone))}</p> : null}
                 <p>{G.sentThanks}</p>
               </>
             ) : (

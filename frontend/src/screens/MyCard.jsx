@@ -92,7 +92,7 @@ export default function MyCard({ state, api = defaultApi, onDirtyChange = () => 
   };
 
   const missing = missingParts(saved, L.labels, L.likesOrDislikes);
-  const when = state && state.lock_at ? formatMoment(state.lock_at) : '';
+  const when = state && state.lock_at ? formatMoment(state.lock_at, { timeZone: state.timezone }) : '';
   const filled = (k) => (saved[k] || '').trim() !== '';
   const steps = [
     ['name', filled('name')],

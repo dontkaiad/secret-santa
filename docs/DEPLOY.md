@@ -36,6 +36,13 @@ push to main ──► workflow "Tests" (backend, frontend, image, secret scan)
   process. Do not raise the worker count.
 * **In production `PROFILES_LOCK_AT` is mandatory.** Without it cards never lock and the draw
   can run at any moment (the app logs a warning at start). It is only optional for local use.
+* **Dates are shown in one zone, `DISPLAY_TIMEZONE`** (optional, default `Europe/Moscow`,
+  labelled "МСК"; any other IANA name is labelled with its short name, e.g. `GMT+9`). Everyone
+  sees the same date and time whatever their browser's zone is. It is checked at start: a wrong
+  name stops the container with `Santa did not start: DISPLAY_TIMEZONE must be an IANA
+  timezone name ...` and no traceback. The `*_AT` / `GIFT_DEADLINE` values keep their own
+  offsets and the countdown runs from the server clock, so this setting only changes how a
+  moment is written on the page. The Telegram lock reminder still states its time in UTC.
 
 ## One-time setup
 
@@ -121,6 +128,8 @@ TG_LOG_CHAT_ID=<ops group id, e.g. -100...>
 TG_LOG_THREAD_SANTA=<topic id for this app, optional>
 EVENT_NAME=<shown in the page title>
 BUDGET=<text shown to every giver>
+# optional: the zone all dates are shown in (IANA name, default Europe/Moscow)
+DISPLAY_TIMEZONE=Europe/Moscow
 PROFILES_LOCK_AT=<ISO 8601 with timezone, e.g. 2027-12-20T12:00:00+03:00>   # REQUIRED in production
 DRAW_AT=<planned draw time, for the countdown>
 GIFT_DEADLINE=<ISO 8601 with timezone>
