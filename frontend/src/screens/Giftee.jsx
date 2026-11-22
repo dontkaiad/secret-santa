@@ -6,6 +6,32 @@ import { formatMoment } from '../format.js';
 import { explain, TEXT } from '../text.js';
 
 const G = TEXT.giftee;
+const TRACKING_MAX = 120;       // the server's limit (TRACKING_MAX in app/routes/public.py)
+
+// The tracking number the giver entered, as plain text (never a link, never markup) with a copy button.
+function TrackingLine({ value }) {
+  const [copy, setCopy] = useState('idle');           // idle | copied | manual
+  const manualRef = useRef(null);
+  useEffect(() => {
+    if (copy === 'manual' && manualRef.current) manualRef.current.select();
+    if (copy !== 'copied') return undefined;
+    const timer = setTimeout(() => setCopy('idle'), 3000);
+    return () => clearTimeout(timer);
+  }, [copy]);
+  return (
+    <div className="tracking">
+      <p className="tracking-line">{`${G.trackingLine} ${value}`}</p>
+      <button type="button" className="btn ghost" onClick={async () => setCopy(await copyText(value))}>
+        {G.copyTracking}
+      </button>
+      <p className="status copied" role="status" aria-live="polite">{copy === 'copied' ? G.copied : null}</p>
+      {copy === 'manual' ? (
+        <input ref={manualRef} className="input" readOnly value={value} aria-label={G.copyManualTitle}
+          onFocus={(e) => e.target.select()} />
+      ) : null}
+    </div>
+  );
+}
 
 // Everything here comes from GET /api/giftee: the caller's own giftee, nothing
 // else. Who gives to the caller is never known to the page. All values are
@@ -17,6 +43,7 @@ export default function Giftee({ api = defaultApi, state }) {
   const [confirming, setConfirming] = useState(false);
   const [sending, setSending] = useState(false);
   const [sendError, setSendError] = useState(null);
+  const [tracking, setTracking] = useState('');       // typed in the confirm dialog; kept if the send fails
   const [copy, setCopy] = useState('idle');           // idle | copied | manual
   const sendingRef = useRef(false);
   const manualRef = useRef(null);
@@ -88,10 +115,13 @@ export default function Giftee({ api = defaultApi, state }) {
     setSending(true);
     setSendError(null);
     try {
-      const result = await api.post('/api/giftee/sent', {});
-      setData((d) => ({ ...d, gift_status: result.gift_status, sent_at: result.sent_at }));
+      const value = tracking.trim();
+      const result = await api.post('/api/giftee/sent', value ? { tracking: value } : {});
+      setData((d) => ({ ...d, gift_status: result.gift_status, sent_at: result.sent_at,
+        tracking: result.tracking || null }));
     } catch (error) {
-      setSendError(explain(error));
+      const fields = error && error.data && error.data.fields;
+      setSendError(Array.isArray(fields) && fields.includes('tracking') ? G.trackingInvalid : explain(error));
     } finally {
       sendingRef.current = false;
       setSending(false);
@@ -146,6 +176,7 @@ export default function Giftee({ api = defaultApi, state }) {
               <>
                 <p className="sent-badge">{G.sent}</p>
                 {data.sent_at ? <p className="muted small">{G.sentAt(formatMoment(data.sent_at, zone))}</p> : null}
+                {data.tracking ? <TrackingLine value={data.tracking} /> : null}
                 <p>{G.sentThanks}</p>
               </>
             ) : (
@@ -168,7 +199,15 @@ export default function Giftee({ api = defaultApi, state }) {
           confirmLabel={G.confirmYes}
           onCancel={() => setConfirming(false)}
           onConfirm={markSent}
-        />
+        >
+          <div className="field">
+            <label htmlFor="tracking">{G.trackingLabel}</label>
+            <input id="tracking" className="input" type="text" value={tracking} maxLength={TRACKING_MAX}
+              autoComplete="off" autoCapitalize="off" spellCheck={false} aria-describedby="tracking-hint"
+              onChange={(e) => setTracking(e.target.value)} />
+            <p id="tracking-hint" className="muted small">{G.trackingHint}</p>
+          </div>
+        </ConfirmDialog>
       ) : null}
     </>
   );

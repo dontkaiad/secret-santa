@@ -32,7 +32,7 @@ def _add(conn, *ids):
 
 
 def test_migrate_applies_and_is_idempotent(conn):
-    assert db.migrate(conn) == ["001_init.sql"]
+    assert db.migrate(conn) == ["001_init.sql", "003_draw_tracking.sql"]
     assert db.migrate(conn) == []
 
 
@@ -106,7 +106,41 @@ def test_migrations_are_committed_for_other_connections(conn):
     other = db.connect(DSN)
     try:
         row = other.execute("SELECT count(*) AS n FROM schema_migrations").fetchone()
-        assert row["n"] == 1
+        assert row["n"] == len(db.migration_files())
         assert other.execute("SELECT 1 FROM settings WHERE id = 1").fetchone() is not None
     finally:
         other.close()
+
+
+# --- 003: the tracking number ------------------------------------------------------------
+
+def test_003_keeps_the_rows_of_a_live_database_and_adds_an_empty_nullable_column(conn, tmp_path):
+    """The migration runs on a database that already holds a draw: nothing is lost or rewritten."""
+    (tmp_path / "001_init.sql").write_text((db.MIGRATIONS_DIR / "001_init.sql").read_text())
+    assert db.migrate(conn, tmp_path) == ["001_init.sql"]
+    conn.execute("INSERT INTO draw (giver_tg_id, receiver_tg_id, gift_status, sent_at) "
+                 "VALUES (1001, 1002, 'sent', now()), (1002, 1001, 'pending', NULL)")
+    conn.commit()
+    assert db.migrate(conn) == ["003_draw_tracking.sql"]
+    rows = conn.execute("SELECT giver_tg_id, gift_status, tracking FROM draw ORDER BY giver_tg_id").fetchall()
+    assert [(r["giver_tg_id"], r["gift_status"], r["tracking"]) for r in rows] == [
+        (1001, "sent", None), (1002, "pending", None)]
+    column = conn.execute("SELECT is_nullable, column_default FROM information_schema.columns "
+                          "WHERE table_name = 'draw' AND column_name = 'tracking'").fetchone()
+    assert column == {"is_nullable": "YES", "column_default": None}
+
+
+def test_003_can_be_run_twice(conn):
+    db.migrate(conn)
+    conn.execute((db.MIGRATIONS_DIR / "003_draw_tracking.sql").read_text())    # IF NOT EXISTS: harmless
+    conn.commit()
+
+
+def test_the_column_holds_up_to_120_characters_and_never_an_empty_string(conn):
+    db.migrate(conn)
+    conn.execute("INSERT INTO draw (giver_tg_id, receiver_tg_id, tracking) VALUES (1, 2, %s)", ("я" * 120,))
+    for bad, giver in (("я" * 121, 3), ("", 4)):
+        with pytest.raises(psycopg.errors.CheckViolation):
+            conn.execute("INSERT INTO draw (giver_tg_id, receiver_tg_id, tracking) VALUES (%s, %s, %s)",
+                         (giver, giver + 10, bad))
+        conn.rollback()

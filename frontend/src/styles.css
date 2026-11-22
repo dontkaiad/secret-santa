@@ -636,3 +636,8 @@ select.input { appearance: none; background-image: linear-gradient(45deg, transp
 .edit-field .field { margin-bottom: 4px; }
 .edit-field .check.clear { margin: 0 0 14px; font-size: 0.86rem; color: var(--muted); }
 .edit-field .check.clear input { width: 18px; height: 18px; }
+
+/* the tracking number the giver entered: plain text that may be long and has no spaces to break at */
+.tracking { display: grid; gap: 8px; justify-items: center; margin: 8px 0; }
+.tracking-line { margin: 0; max-width: 100%; overflow-wrap: anywhere; user-select: text; }
+.dialog .field { margin-top: 14px; }

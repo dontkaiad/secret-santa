@@ -17,7 +17,7 @@ import logging
 import time
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Callable, Dict, Iterable, List, Optional, Sequence
+from typing import Callable, Dict, Iterable, List, Optional, Sequence, Union
 
 import httpx
 import psycopg
@@ -26,6 +26,8 @@ from app.config import Settings
 from app.timefmt import format_moment
 
 logger = logging.getLogger("secret_santa.notify")
+
+TextFor = Callable[[psycopg.Connection, int], str]   # a message that differs per recipient
 
 MAX_ATTEMPTS = 3
 DEFAULT_PAUSE = 0.1          # seconds between messages (~10/s, Telegram allows ~30/s)
@@ -116,8 +118,11 @@ def draw_done_text(settings: Settings) -> str:
     return f"🎄 {head}, заходи на сайт.{_link(settings)}"
 
 
-def gift_sent_text(settings: Settings) -> str:
-    return f"🎁 Твой тайный санта отправил тебе подарок. Жди посылку!{_link(settings)}"
+def gift_sent_text(settings: Settings, tracking: Optional[str] = None) -> str:
+    """Plain text, no parse_mode (see BotApiSender.send): a tracking number may hold any
+    character and is shown as typed. Never names the giver."""
+    track = f"\nТрек-номер: {tracking}" if tracking else ""
+    return f"🎁 Твой тайный санта отправил тебе подарок. Жди посылку!{track}{_link(settings)}"
 
 
 def fill_reminder_text(settings: Settings, lock_at: datetime) -> str:
@@ -149,17 +154,24 @@ class Notifier:
 
     def notify_gift_sent(self, tg_ids: Iterable[int], *, manual: bool = False,
                          include_unconfirmed: bool = False) -> None:
-        self.send_batch(GIFT_SENT, tg_ids, gift_sent_text(self.settings),
-                        manual=manual, include_unconfirmed=include_unconfirmed)
+        # The text differs per recipient (the tracking number is on the draw row of whoever gives
+        # to them), so it is built at send time: a retry or a manual resend carries it too.
+        def text_for(conn: psycopg.Connection, tg_id: int) -> str:
+            row = conn.execute("SELECT tracking FROM draw WHERE receiver_tg_id = %s AND gift_status = 'sent'",
+                               (tg_id,)).fetchone()
+            return gift_sent_text(self.settings, row["tracking"] if row else None)
+
+        self.send_batch(GIFT_SENT, tg_ids, text_for, manual=manual, include_unconfirmed=include_unconfirmed)
 
     def notify_fill_reminder(self, tg_ids: Iterable[int], lock_at: datetime) -> None:
         self.send_batch(FILL_REMINDER, tg_ids, fill_reminder_text(self.settings, lock_at))
 
     # the engine -----------------------------------------------------------------
 
-    def send_batch(self, kind: str, tg_ids: Iterable[int], text: str, *, manual: bool = False,
-                   include_unconfirmed: bool = False) -> None:
-        """Send `text` to everyone not yet served for `kind`.
+    def send_batch(self, kind: str, tg_ids: Iterable[int], text: Union[str, TextFor], *,
+                   manual: bool = False, include_unconfirmed: bool = False) -> None:
+        """Send `text` to everyone not yet served for `kind`. `text` is a string, or a function
+        (connection, tg_id) -> string when the message differs per recipient.
 
         Automatic runs retry only transient failures, MAX_ATTEMPTS in total.
         A manual run (the organizer's button) also retries blocked recipients
@@ -198,11 +210,18 @@ class Notifier:
             blocked = sum(1 for v in outcomes.values() if v == BLOCKED)
             self.alerts.mailing_problems(kind, failed, blocked)
 
-    def _deliver(self, conn: psycopg.Connection, kind: str, tg_id: int, text: str,
+    def _deliver(self, conn: psycopg.Connection, kind: str, tg_id: int, text: Union[str, TextFor],
                  statuses: Sequence[str], max_attempts: Optional[int]) -> str:
         if not self._claim(conn, kind, tg_id, statuses, max_attempts):
             return "skipped"
-        result = self._send(tg_id, text)
+        try:
+            body = text(conn, tg_id) if callable(text) else text
+            conn.commit()                                  # no transaction stays open during the HTTP call
+        except Exception:
+            conn.rollback()
+            result = SendResult(False, code="text_error")  # retried like any transient failure; no text kept
+        else:
+            result = self._send(tg_id, body)
         status = SENT if result.ok else (BLOCKED if result.permanent else FAILED)
         conn.execute(
             "UPDATE notify_log SET status = %s, error = %s, updated_at = now() "

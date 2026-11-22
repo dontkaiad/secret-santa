@@ -44,6 +44,13 @@ push to main ──► workflow "Tests" (backend, frontend, image, secret scan)
   offsets and the countdown runs from the server clock, so this setting only changes how a
   moment is written for people: on the page and in the Telegram lock reminder (`01.12.2026 15:00 МСК`).
   API answers and logs keep UTC.
+* **Tracking number** (optional, typed by the giver in the "I sent the gift" dialog, up to 120
+  characters of plain text). It lives only in `draw.tracking` on the giver's own row (migration
+  `003`: a nullable column with no default, safe on a live database, and code from before it
+  simply ignores it), so a draw reset removes it with the row. The receiver gets it in the Telegram
+  "gift sent" message (plain text, no `parse_mode`, never the giver's name); the giver sees what they
+  typed on their own screen. It is not in any admin answer, `admin_audit`, `notify_log`, ops alert,
+  log line or error text. Nothing to configure. It is set once, with the first press of the button.
 
 ## One-time setup
 

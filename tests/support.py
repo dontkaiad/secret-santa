@@ -127,6 +127,7 @@ class FakeBotApi:
 
     def __init__(self):
         self.requests = []          # (chat_id, text) for every HTTP call
+        self.payloads = []          # the whole JSON body of every call (to check there is no parse_mode)
         self.script = {}
         self.always = {}
         self.sleeps = []
@@ -139,6 +140,7 @@ class FakeBotApi:
         body = json.loads(request.content)
         chat = body["chat_id"]
         self.requests.append((chat, body["text"]))
+        self.payloads.append(body)
         queue = self.script.get(chat) or []
         step = queue.pop(0) if queue else self.always.get(chat, "ok")
         if step == "ok":

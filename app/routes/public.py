@@ -1,12 +1,13 @@
 """Endpoints for participants. Every response is about the caller only."""
 from __future__ import annotations
 
+import unicodedata
 from datetime import datetime, timezone
 from typing import Dict, Optional
 
 import psycopg
 from fastapi import APIRouter, BackgroundTasks, Depends, Request
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, StrictStr, field_validator
 
 from app.cards import (
     ADDRESS_FIELDS, CARD_FIELDS, MAX_LENGTHS, display_name, ensure_card, profile_complete,
@@ -18,6 +19,8 @@ from app.errors import ApiError
 from app.phases import DRAWN, current_phase, profiles_locked
 
 router = APIRouter(prefix="/api")
+
+TRACKING_MAX = 120      # characters; the same number is in migrations/003 and the frontend
 
 
 def iso(moment: Optional[datetime]) -> Optional[str]:
@@ -44,6 +47,24 @@ class CardPatch(BaseModel):
 
     def changes(self) -> Dict[str, str]:
         return {f: getattr(self, f) for f in CARD_FIELDS if getattr(self, f) is not None}
+
+
+class SentBody(BaseModel):
+    """What the giver may add when marking a gift as sent: an optional tracking number.
+    Text only, edges trimmed, at most TRACKING_MAX characters, no control characters.
+    A rejection names the field and never echoes the value (see errors.py)."""
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    tracking: Optional[StrictStr] = Field(None, max_length=TRACKING_MAX)
+
+    @field_validator("tracking")
+    @classmethod
+    def _printable(cls, value: Optional[str]) -> Optional[str]:
+        # Cc/Cf/Cs/Co/Cn (newlines, tabs, zero-width and bidi marks...) and the line/paragraph separators.
+        if value and any(unicodedata.category(c)[0] == "C" or unicodedata.category(c) in ("Zl", "Zp")
+                         for c in value):
+            raise ValueError("control characters")
+        return value or None            # empty means "no tracking number"
 
 
 def own_card(row: Dict, locked: bool) -> Dict:
@@ -119,7 +140,7 @@ def giftee(request: Request, tg_id: int = Depends(current_user),
     if current_phase(now, settings.profiles_lock_at, done) != DRAWN:
         return {"drawn": False}
     pair = conn.execute(
-        "SELECT receiver_tg_id, gift_status, sent_at FROM draw WHERE giver_tg_id = %s", (tg_id,)
+        "SELECT receiver_tg_id, gift_status, sent_at, tracking FROM draw WHERE giver_tg_id = %s", (tg_id,)
     ).fetchone()
     if pair is None:
         return {"drawn": True, "assigned": False}
@@ -138,25 +159,27 @@ def giftee(request: Request, tg_id: int = Depends(current_user),
         "gift_deadline": iso(settings.gift_deadline),
         "gift_status": pair["gift_status"],
         "sent_at": iso(pair["sent_at"]),
+        "tracking": pair["tracking"],       # what THIS giver entered; nobody else's row is ever read
     }
 
 
 @router.post("/giftee/sent")
-def mark_sent(body: dict, request: Request, tasks: BackgroundTasks,
+def mark_sent(body: SentBody, request: Request, tasks: BackgroundTasks,
               tg_id: int = Depends(current_user), now: datetime = Depends(get_now),
               conn: psycopg.Connection = Depends(get_conn)):
     if not draw_done(conn):
         raise ApiError(409, "not_drawn")
     first = conn.execute(
-        "UPDATE draw SET gift_status = 'sent', sent_at = %s "
+        "UPDATE draw SET gift_status = 'sent', sent_at = %s, tracking = %s "
         "WHERE giver_tg_id = %s AND gift_status = 'pending' RETURNING receiver_tg_id",
-        (now, tg_id)).fetchone()
+        (now, body.tracking, tg_id)).fetchone()
     conn.commit()                       # notify only after the change is saved
     notifier = request.app.state.notifier
     if first and notifier:
         tasks.add_task(notifier.notify_gift_sent, [first["receiver_tg_id"]])
     pair = conn.execute(
-        "SELECT gift_status, sent_at FROM draw WHERE giver_tg_id = %s", (tg_id,)).fetchone()
+        "SELECT gift_status, sent_at, tracking FROM draw WHERE giver_tg_id = %s", (tg_id,)).fetchone()
     if pair is None:
         raise ApiError(404, "not_assigned")
-    return {"gift_status": pair["gift_status"], "sent_at": iso(pair["sent_at"])}
+    return {"gift_status": pair["gift_status"], "sent_at": iso(pair["sent_at"]),
+            "tracking": pair["tracking"]}
