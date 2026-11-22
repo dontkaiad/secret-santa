@@ -44,7 +44,7 @@ describe('App shell', () => {
     expect(await screen.findByRole('heading', { level: 1, name: 'Зимний обмен' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Главная' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Админка' })).toBeNull();
-    expect(document.title).toContain('Зимний обмен');
+    await waitFor(() => expect(document.title).toContain('Зимний обмен'));     // set by an effect, after the render
   });
 
   it('shows the admin tab for admins', async () => {
