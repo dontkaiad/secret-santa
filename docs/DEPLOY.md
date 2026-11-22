@@ -51,6 +51,9 @@ push to main ──► workflow "Tests" (backend, frontend, image, secret scan)
   "gift sent" message (plain text, no `parse_mode`, never the giver's name); the giver sees what they
   typed on their own screen. It is not in any admin answer, `admin_audit`, `notify_log`, ops alert,
   log line or error text. Nothing to configure. It is set once, with the first press of the button.
+  Next to it the giver's screen has a "check the parcel" link to `https://t.17track.net/ru#nums=<number>`
+  (the number only URL-encoded, one constant in `frontend/src/trackingLink.js`). It opens in a new tab
+  on a click only: the site itself never contacts 17track, and the CSP is unchanged.
 
 ## One-time setup
 

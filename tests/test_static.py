@@ -91,3 +91,11 @@ def test_favicon_is_self_contained_and_linked_from_the_shell():
     for href in ("/favicon.svg", "/favicon-32.png", "/apple-touch-icon.png"):
         assert f'href="{href}"' in html
         assert (front / "public" / href.lstrip("/")).is_file()
+
+
+def test_the_csp_is_exactly_this_and_does_not_name_the_tracking_site():
+    """Links to a parcel tracker open only on a click and need no CSP change."""
+    from app.static import CSP
+    assert CSP == ("default-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'none'; "
+                   "form-action 'self'; frame-ancestors 'none'")
+    assert "17track" not in CSP

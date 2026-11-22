@@ -132,8 +132,11 @@ describe('the tracking number on the screen', () => {
     expect(await screen.findByText(`Трек-номер: ${evil}`)).toBeInTheDocument();
     expect(container.querySelector('img')).toBeNull();
     expect(container.querySelector('[onerror]')).toBeNull();
-    expect(container.querySelector('a')).toBeNull();                           // not even for something URL-shaped
+    expect(container.querySelector('.tracking-line a')).toBeNull();            // not even for something URL-shaped
     expect(container.querySelector('.tracking-line').children).toHaveLength(0);
+    const links = container.querySelectorAll('a');                             // the one link is the parcel check,
+    expect(links).toHaveLength(1);                                             // and it goes to the tracker, not to the text
+    expect(links[0].getAttribute('href').startsWith('https://t.17track.net/ru#nums=')).toBe(true);
   });
 
   it('an XSS string typed into the dialog comes back as text too', async () => {

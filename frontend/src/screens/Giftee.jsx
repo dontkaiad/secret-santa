@@ -3,6 +3,7 @@ import { api as defaultApi } from '../api.js';
 import { copyText, formatAddress } from '../address.js';
 import ConfirmDialog from '../components/ConfirmDialog.jsx';
 import { formatMoment } from '../format.js';
+import { trackingUrl } from '../trackingLink.js';
 import { explain, TEXT } from '../text.js';
 
 const G = TEXT.giftee;
@@ -21,6 +22,8 @@ function TrackingLine({ value }) {
   return (
     <div className="tracking">
       <p className="tracking-line">{`${G.trackingLine} ${value}`}</p>
+      <a className="btn" href={trackingUrl(value)} target="_blank" rel="noopener noreferrer">{G.checkParcel}</a>
+      <p className="muted small">{G.checkParcelNote}</p>
       <button type="button" className="btn ghost" onClick={async () => setCopy(await copyText(value))}>
         {G.copyTracking}
       </button>
