@@ -42,7 +42,8 @@ push to main ──► workflow "Tests" (backend, frontend, image, secret scan)
   name stops the container with `Santa did not start: DISPLAY_TIMEZONE must be an IANA
   timezone name ...` and no traceback. The `*_AT` / `GIFT_DEADLINE` values keep their own
   offsets and the countdown runs from the server clock, so this setting only changes how a
-  moment is written on the page. The Telegram lock reminder still states its time in UTC.
+  moment is written for people: on the page and in the Telegram lock reminder (`01.12.2026 15:00 МСК`).
+  API answers and logs keep UTC.
 
 ## One-time setup
 

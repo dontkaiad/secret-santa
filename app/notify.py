@@ -23,6 +23,7 @@ import httpx
 import psycopg
 
 from app.config import Settings
+from app.timefmt import format_moment
 
 logger = logging.getLogger("secret_santa.notify")
 
@@ -120,7 +121,7 @@ def gift_sent_text(settings: Settings) -> str:
 
 
 def fill_reminder_text(settings: Settings, lock_at: datetime) -> str:
-    when = lock_at.strftime("%d.%m.%Y %H:%M UTC")   # one unambiguous zone for everybody
+    when = format_moment(lock_at, settings.display_timezone)    # the same zone the site shows
     return (f"🎄 Твоя карточка тайного санты ещё не заполнена. "
             f"Карточки закроются {when}.{_link(settings)}")
 

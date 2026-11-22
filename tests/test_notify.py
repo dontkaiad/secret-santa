@@ -5,6 +5,7 @@ import httpx
 import pytest
 
 from app import db
+from app.config import Settings
 from app.notify import (
     DRAW_DONE, FILL_REMINDER, GIFT_SENT, MAX_ATTEMPTS, BotApiSender, SendResult,
     draw_done_text, fill_reminder_text, gift_sent_text,
@@ -57,6 +58,45 @@ def test_results_and_sender_repr_never_contain_the_token():
     for _ in range(3):
         assert SECRET_PART not in repr(s.send(1, "hi"))
     assert SECRET_PART not in repr(s) and SECRET_PART not in str(s)
+
+
+# --- the time in the lock reminder: the zone the site shows ---------------------------------
+
+def reminder_text(zone=None):
+    kwargs = {"display_timezone": zone} if zone else {}
+    return fill_reminder_text(Settings(site_url=SITE, **kwargs), LOCK)
+
+
+def test_the_lock_reminder_gives_moscow_time_and_msk_by_default():
+    text = reminder_text()
+    assert "Карточки закроются 01.12.2026 15:00 МСК." in text
+    assert "UTC" not in text and "12:00" not in text
+
+
+def test_the_lock_reminder_follows_display_timezone():
+    assert "Карточки закроются 01.12.2026 12:00 UTC." in reminder_text("UTC")
+    assert "Карточки закроются 01.12.2026 21:00 JST." in reminder_text("Asia/Tokyo")
+    assert "Карточки закроются 01.12.2026 07:00 EST." in reminder_text("America/New_York")
+    assert "МСК" not in reminder_text("UTC")
+
+
+def test_a_zone_without_letters_is_named_like_the_site_names_it():
+    assert "01.12.2026 16:00 GMT+4." in reminder_text("Asia/Dubai")
+    assert "01.12.2026 17:45 GMT+5:45." in reminder_text("Asia/Kathmandu")
+
+
+def test_the_date_follows_the_zone_too():
+    from datetime import datetime, timezone
+    from app.timefmt import format_moment
+    late = datetime(2026, 12, 1, 22, 30, tzinfo=timezone.utc)
+    assert format_moment(late, "Europe/Moscow") == "02.12.2026 01:30 МСК"
+    assert format_moment(late, "UTC") == "01.12.2026 22:30 UTC"
+
+
+def test_the_reminder_that_is_actually_sent_carries_the_moscow_time(make_world):
+    w = make_world(notify=True)
+    tick(w, LOCK - timedelta(hours=47))
+    assert w.bot.requests and all("01.12.2026 15:00 МСК" in t and "UTC" not in t for _, t in w.bot.requests)
 
 
 # --- delivery, claims and duplicates --------------------------------------------
@@ -235,7 +275,7 @@ def test_texts_have_no_names_and_no_hints_about_pairs(world):
         assert SITE in text
         for name in NAMES.values():
             assert name not in text
-    assert "UTC" in texts[2] and "01.12.2026 12:00" in texts[2]
+    assert "01.12.2026 15:00 МСК" in texts[2]                   # LOCK is 12:00 UTC: 15:00 in Moscow
     assert "жеребьёвка прошла" in texts[0].lower()
     assert "санта отправил" in texts[1]
 
