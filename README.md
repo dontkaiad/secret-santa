@@ -132,8 +132,6 @@ adapter you chose, `ADMIN_TG_IDS`, `SITE_URL`, `EVENT_NAME`, `BUDGET`, the timel
 (`PROFILES_LOCK_AT`, `DRAW_AT`, `GIFT_DEADLINE`) and `DISPLAY_TIMEZONE`. Notifications and ops alerts
 stay off until their tokens are set.
 
-`SANTA_PINNED_PAIRS` is an optional setting for pinned pairs, set only through the server's environment.
-
 To bring your own login scheme, implement the four methods of `app/auth/base.py` and set
 `AUTH_ADAPTER=module.path:ClassName`.
 

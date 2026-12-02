@@ -5,19 +5,17 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 DOCS = [ROOT / "README.md", *sorted((ROOT / "docs").glob("*.md"))]
 
-PINNED_SENTENCE = "an optional setting for pinned pairs, set only through the server's environment"
-
 
 def test_the_documents_exist():
     assert (ROOT / "README.md").is_file() and (ROOT / "docs" / "DEPLOY.md").is_file()
 
 
-def test_the_pinned_pairs_setting_is_named_only_as_an_optional_server_setting():
-    mentions = [(p.name, line) for p in DOCS for line in p.read_text(encoding="utf-8").splitlines()
-                if "SANTA_PINNED_PAIRS" in line]
-    assert mentions, "the setting should still be named once, so that nobody wonders what it is"
-    for name, line in mentions:
-        assert PINNED_SENTENCE in line, f"{name}: {line!r}"
+def test_the_public_documents_and_the_example_settings_do_not_mention_pinned_pairs():
+    """The setting still exists in the code; it is simply not advertised in what a visitor reads first."""
+    for path in [*DOCS, ROOT / ".env.example"]:
+        text = path.read_text(encoding="utf-8")
+        assert "SANTA_PINNED" not in text, path.name
+        assert not re.search(r"pre-?assigned|pinned\s+(pair|giver|receiver)|fixed pair", text, re.I), path.name
 
 
 def test_no_real_domain_or_address_in_the_public_documents():

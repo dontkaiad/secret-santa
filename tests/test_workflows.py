@@ -76,9 +76,10 @@ def test_deploys_never_overlap_and_are_never_cancelled_midway():
 def test_deploy_uses_only_the_documented_secrets_and_pins_the_host_key():
     t = TEXT["deploy"]
     assert set(re.findall(r"secrets\.(\w+)", t)) == {
-        "SERVER_HOST", "SERVER_USER", "SSH_PRIVATE_KEY",
+        "SERVER_HOST", "SERVER_USER", "SSH_PRIVATE_KEY", "SERVER_HOST_KEY",
         "TG_LOG_BOT_TOKEN", "TG_LOG_CHAT_ID"}             # the last two: only the red-tests notice, see below
-    assert set(re.findall(r"vars\.(\w+)", t)) == {"SERVER_KNOWN_HOSTS", "SERVER_PORT"}
+    # Only the port is a plain variable. A variable is printed in the Actions log; the host key is not.
+    assert set(re.findall(r"vars\.(\w+)", t)) == {"SERVER_PORT"}
     assert "StrictHostKeyChecking=yes" in t and "UserKnownHostsFile" in t and "IdentitiesOnly=yes" in t
     assert 'rm -f ~/.ssh/deploy_key' in t and "if: always()" in t
 

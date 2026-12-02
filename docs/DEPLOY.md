@@ -150,7 +150,6 @@ PROFILES_LOCK_AT=<ISO 8601 with timezone, e.g. 2027-12-20T12:00:00+03:00>   # RE
 DRAW_AT=<planned draw time, for the countdown>
 GIFT_DEADLINE=<ISO 8601 with timezone>
 REMINDER_HOURS_BEFORE_LOCK=48
-# SANTA_PINNED_PAIRS: an optional setting for pinned pairs, set only through the server's environment
 ```
 
 Participants must press `/start` in the notifying bot once, or they cannot be messaged
@@ -268,8 +267,12 @@ Repository **Settings > Secrets and variables > Actions**:
 | Secret | `SERVER_USER` | the SSH user from step 3 |
 | Secret | `SSH_PRIVATE_KEY` | contents of `santa_ci_deploy` (the **private** file) |
 | Secret (optional) | `TG_LOG_BOT_TOKEN`, `TG_LOG_CHAT_ID` | the ops bot and chat, only for the "tests failed, nothing was deployed" notice |
-| Variable | `SERVER_KNOWN_HOSTS` | the server's host key line, e.g. output of `ssh-keyscan -t ed25519 <host>`; verify its fingerprint against `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub` run on the server |
+| Secret | `SERVER_HOST_KEY` | the server's host key line, e.g. output of `ssh-keyscan -t ed25519 <host>`; verify its fingerprint against `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub` run on the server |
 | Variable (optional) | `SERVER_PORT` | only if SSH is not on 22 |
+
+The host key is a **secret on purpose**, although it is public information: a repository
+*variable* is printed in the Actions log (in the environment header of the step that uses it), a
+secret is masked there. The only variable is the optional `SERVER_PORT`.
 
 Then delete the local `santa_ci_deploy` files. The host key is pinned
 (`StrictHostKeyChecking=yes`); a changed server key makes the deploy fail instead of trusting it.

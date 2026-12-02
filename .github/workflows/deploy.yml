@@ -26,15 +26,17 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
+      # The host key is a SECRET only so that it is masked: a variable is printed in the step's
+      # environment header of the Actions log, a secret is shown as ***.
       - name: Prepare SSH (dedicated deploy key, pinned host key)
         env:
           SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
-          KNOWN_HOSTS: ${{ vars.SERVER_KNOWN_HOSTS }}
+          KNOWN_HOSTS: ${{ secrets.SERVER_HOST_KEY }}
           SHA: ${{ github.event.workflow_run.head_sha }}
         run: |
           [[ "$SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "unexpected commit id" >&2; exit 1; }
           [ -n "$SSH_PRIVATE_KEY" ] || { echo "secret SSH_PRIVATE_KEY is not set" >&2; exit 1; }
-          [ -n "$KNOWN_HOSTS" ] || { echo "variable SERVER_KNOWN_HOSTS is not set (the server's host key line, see docs/DEPLOY.md)" >&2; exit 1; }
+          [ -n "$KNOWN_HOSTS" ] || { echo "secret SERVER_HOST_KEY is not set (the server's host key line, see docs/DEPLOY.md)" >&2; exit 1; }
           umask 077
           mkdir -p ~/.ssh
           printf '%s\n' "$SSH_PRIVATE_KEY" > ~/.ssh/deploy_key
