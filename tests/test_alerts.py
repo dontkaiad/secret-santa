@@ -592,7 +592,9 @@ def test_a_missing_route_is_named_as_unmatched():
     assert "(unmatched) 500 ×3" in ops.texts[0]
 
 
-def test_the_app_with_enabled_alerts_starts_and_stops_its_burst_loop_cleanly():
+def test_the_app_with_enabled_alerts_starts_and_stops_its_burst_loop_cleanly(monkeypatch):
+    from app import main as app_main
+    monkeypatch.setattr(app_main, "admin_tick", lambda *a, **k: [])   # this app has no database; that loop has its own tests
     ops = FakeOps()
     app = create_app(Settings(site_url=SITE, profiles_lock_at=None, allow_dev_auth=True), FakeAdapter(NAMES),
                      lambda: None, alerts=make(ops))

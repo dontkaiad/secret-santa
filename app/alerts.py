@@ -134,20 +134,32 @@ class Alerts:
         except Exception:
             return False
 
-    def _post(self, text: str) -> None:
+    def deliver(self, text: str, *, silent: bool = False) -> bool:
+        """Send `text` now, in the calling thread, with no interval rule, and say whether Telegram
+        accepted it. For events that keep their own once-only record (the organizer's progress
+        messages, see app/admin_alerts.py). Never raises."""
+        try:
+            return self.enabled and self._post(text, silent=silent)
+        except Exception:
+            return False
+
+    def _post(self, text: str, silent: bool = False) -> bool:
         payload = {"chat_id": self._chat_id, "text": text, "parse_mode": "HTML",
                    "disable_web_page_preview": True}
         if self._thread_id is not None:
             payload["message_thread_id"] = self._thread_id
-        if self._silent:
+        if self._silent or silent:
             payload["disable_notification"] = True
         try:
             response = self._client.post(f"{self._base}/bot{self._token}/sendMessage", json=payload)
             if response.status_code != 200:
                 logger.warning("alert not delivered (HTTP %d)", response.status_code)
+                return False
+            return True
         except Exception as exc:
             # Only the class: the message of an httpx error contains the URL, i.e. the token.
             logger.warning("alert not delivered (%s)", type(exc).__name__)
+            return False
 
     # --- the events (counters, class names and route templates only) -----------
 

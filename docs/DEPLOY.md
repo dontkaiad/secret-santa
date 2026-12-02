@@ -171,6 +171,7 @@ if the chat is a forum; leave it out for a plain chat. The bot must be a member 
 | the draw was run | participants, unfilled cards, force yes/no |
 | a mailing did not reach everyone | failed and blocked counts |
 | the reminder task crashed | task name, exception class |
+| progress of the card collection (see below) | counters only |
 | 3 server errors (5xx) within 5 minutes | the count and the top 3 `METHOD route-template status ×n` pairs |
 | the 5xx stopped (10 quiet minutes) | `🟢 recovered` and the count since the burst began |
 
@@ -184,6 +185,31 @@ messages, only counters, class names and route templates. The same kind is sent 
 minutes (per process; the app runs a single worker), sending has a 5 s timeout and
 runs in the background, and any failure to send is swallowed, so alerts cannot break
 a request. A container that restarts in a loop sends one startup alert per restart.
+
+#### Organizer progress messages
+
+Once a minute the app checks how the card collection is going and writes to the same topic. Five
+events, each **once**, counters only (no names, ids, addresses or pairs):
+
+| When | Text |
+| --- | --- |
+| a card became complete (once for every number N) | `Санта: заполнено карточек N из M` (silent) |
+| every card is complete (and there are at least 3 people) | `Санта: все M карточек заполнены, можно запускать жеребьёвку` |
+| 24 hours before `PROFILES_LOCK_AT`, if cards are missing | `Санта: до закрытия карточек 24 часа, не заполнено K` |
+| `PROFILES_LOCK_AT` has come | `Санта: карточки закрыты. Заполнено N из M, не заполнено K` |
+| `DRAW_AT` has come (or the lock, if later) and nobody has drawn | `Санта: время жеребьёвки. Заполнено N из M. Запусти её в админке`, plus `не заполнено K, без force жеребьёвка откажет` when cards are missing |
+
+* **Once, across restarts.** Before sending, the app claims a row in `notify_log` (`kind` starts with
+  `admin_`, `tg_id` is `0`; the progress kind carries its number, e.g. `admin_progress_3`). A restart
+  finds the row and stays quiet. A message that Telegram did not accept is tried again, up to 5 times;
+  one whose sending was cut off by a crash is not repeated.
+* **Late is better than never.** If the check finds a time event more than 15 minutes past (for
+  example a deploy after the lock), it sends it once with the line *с опозданием*.
+* **After the draw nothing is sent.** Resetting the draw deletes the `admin_*` rows, so the next
+  round starts clean.
+* **Off** without `TG_LOG_BOT_TOKEN` and `TG_LOG_CHAT_ID`: nothing is checked and nothing is claimed.
+  If the check itself crashes, the usual "background task crashed" alert names the task
+  (`admin_tick`) and the exception class.
 
 #### Deploy messages
 

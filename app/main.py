@@ -19,6 +19,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
 from app import db, errors
+from app.admin_alerts import TICK_SECONDS as ADMIN_TICK_SECONDS, admin_tick
 from app.alerts import Alerts, ErrorBurst, missing_required_env
 from app.auth import load_adapter
 from app.auth.base import AuthAdapter
@@ -49,6 +50,7 @@ def create_app(
     now: Optional[Callable[[], datetime]] = None,
     notifier: Optional[Notifier] = None,
     reminder_interval: float = TICK_SECONDS,
+    admin_interval: float = ADMIN_TICK_SECONDS,
     alerts: Optional[Alerts] = None,
 ) -> FastAPI:
     """Build the app. Run it with ONE worker process: the reminder loop lives in
@@ -84,8 +86,10 @@ def create_app(
             task = asyncio.create_task(_reminder_loop(reminder_interval))
         app.state.reminder_task = task
         burst_task = asyncio.create_task(_burst_loop()) if alerts.enabled else None
+        admin_task = asyncio.create_task(_admin_loop(admin_interval)) if alerts.enabled else None
+        app.state.admin_alerts_task = admin_task
         yield
-        for t in (task, burst_task):
+        for t in (task, burst_task, admin_task):
             if t is not None:
                 t.cancel()
                 with contextlib.suppress(asyncio.CancelledError):
@@ -108,6 +112,16 @@ def create_app(
                 alerts.task_failed("reminder_tick", type(exc).__name__)
             await asyncio.sleep(interval)
 
+    async def _admin_loop(interval: float) -> None:
+        """The organizer's progress messages (app/admin_alerts.py). Same guard as the reminders."""
+        while True:
+            try:
+                await asyncio.to_thread(admin_tick, settings, adapter, connect, alerts, now())
+            except Exception as exc:  # keep the loop alive; never log the message
+                logger.warning("organizer alerts tick failed (%s)", type(exc).__name__)
+                alerts.task_failed("admin_tick", type(exc).__name__)
+            await asyncio.sleep(interval)
+
     app = FastAPI(title="secret-santa", docs_url=None, redoc_url=None, openapi_url=None,
                   lifespan=lifespan)
     app.state.settings = settings
@@ -117,6 +131,7 @@ def create_app(
     app.state.notifier = notifier
     app.state.alerts = alerts
     app.state.reminder_task = None
+    app.state.admin_alerts_task = None
     errors.install(app)
 
     allowed_origin = _origin_of(settings.site_url)

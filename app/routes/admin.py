@@ -11,6 +11,7 @@ from fastapi import APIRouter, BackgroundTasks, Depends, Request
 from pydantic import BaseModel, ConfigDict
 
 from app import audit
+from app.admin_alerts import PREFIX as ADMIN_ALERT_PREFIX
 from app.cards import MAX_LENGTHS, display_name, profile_complete, update_card
 from app.config import Settings
 from app.deps import current_admin, get_conn, get_now, get_settings
@@ -71,7 +72,8 @@ def status(request: Request, _: int = Depends(current_admin),
         "SELECT kind, tg_id, status FROM notify_log WHERE status IN ('failed', 'blocked')"
     ).fetchall()
     unconfirmed = conn.execute(
-        "SELECT count(*) AS n FROM notify_log WHERE status = 'sending'").fetchone()["n"]
+        "SELECT count(*) AS n FROM notify_log WHERE status = 'sending' AND NOT starts_with(kind, %s)",
+        (ADMIN_ALERT_PREFIX,)).fetchone()["n"]
     undelivered = sorted(
         ({"name": names[r["tg_id"]], "kind": r["kind"], "status": r["status"]} for r in failed
          if r["kind"] in _NAMED_KINDS and r["tg_id"] in names),
@@ -141,6 +143,8 @@ def reset(body: ConfirmBody, admin: int = Depends(current_admin),
         conn.execute("DELETE FROM draw")
         # The next draw is a new mailing; reminders are about cards and stay.
         conn.execute("DELETE FROM notify_log WHERE kind = ANY(%s)", ([DRAW_DONE, GIFT_SENT],))
+        # The organizer's own once-only messages (app/admin_alerts.py) start over too.
+        conn.execute("DELETE FROM notify_log WHERE starts_with(kind, %s)", (ADMIN_ALERT_PREFIX,))
         conn.execute("UPDATE settings SET draw_done = false, drawn_at = NULL WHERE id = 1")
         audit.record(conn, admin, "reset")
     return {"ok": True}

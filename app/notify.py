@@ -146,6 +146,22 @@ def fill_reminder_text(settings: Settings, lock_at: datetime) -> str:
 
 # --- delivery with claims -----------------------------------------------------
 
+def claim_slot(conn: psycopg.Connection, kind: str, tg_id: int, statuses: Sequence[str],
+               max_attempts: Optional[int]) -> bool:
+    """Atomically take the (kind, recipient) slot. False if someone else has it
+    or it is already delivered / not eligible for another attempt."""
+    row = conn.execute(
+        "INSERT INTO notify_log (kind, tg_id, status, attempts) VALUES (%s, %s, 'sending', 1) "
+        "ON CONFLICT (kind, tg_id) DO UPDATE SET status = 'sending', error = '', "
+        "attempts = notify_log.attempts + 1, updated_at = now() "
+        "WHERE notify_log.status = ANY(%s) "
+        "AND (%s::int IS NULL OR notify_log.attempts < %s::int) "
+        "RETURNING attempts",
+        (kind, tg_id, list(statuses), max_attempts, max_attempts)).fetchone()
+    conn.commit()
+    return row is not None
+
+
 class Notifier:
     def __init__(self, sender, connect: Callable[[], psycopg.Connection], settings: Settings, *,
                  pause: float = DEFAULT_PAUSE, retry_pause: float = DEFAULT_RETRY_PAUSE,
@@ -243,21 +259,7 @@ class Notifier:
         conn.commit()
         return status
 
-    @staticmethod
-    def _claim(conn: psycopg.Connection, kind: str, tg_id: int, statuses: Sequence[str],
-               max_attempts: Optional[int]) -> bool:
-        """Atomically take the (kind, recipient) slot. False if someone else has it
-        or it is already delivered / not eligible for another attempt."""
-        row = conn.execute(
-            "INSERT INTO notify_log (kind, tg_id, status, attempts) VALUES (%s, %s, 'sending', 1) "
-            "ON CONFLICT (kind, tg_id) DO UPDATE SET status = 'sending', error = '', "
-            "attempts = notify_log.attempts + 1, updated_at = now() "
-            "WHERE notify_log.status = ANY(%s) "
-            "AND (%s::int IS NULL OR notify_log.attempts < %s::int) "
-            "RETURNING attempts",
-            (kind, tg_id, list(statuses), max_attempts, max_attempts)).fetchone()
-        conn.commit()
-        return row is not None
+    _claim = staticmethod(claim_slot)
 
     def _send(self, tg_id: int, text: str) -> SendResult:
         result = SendResult(False, code="rate_limited")
