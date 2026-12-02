@@ -1,8 +1,10 @@
 """Ops alerts: optional, never in the way, never revealing, never spammy."""
 import json
 import logging
+import re
 import threading
 import time
+from pathlib import Path
 
 import httpx
 import pytest
@@ -101,6 +103,32 @@ def test_configured_alerts_go_to_the_chat_and_the_santa_topic():
     assert alerts.enabled
     alerts.draw_done(3, 0, False)
     assert ops.calls[0]["chat_id"] == OPS_CHAT and ops.calls[0]["message_thread_id"] == OPS_THREAD
+
+
+def test_the_topic_comes_from_the_environment_only():
+    """No TG_LOG_THREAD_SANTA: no topic at all, not a built-in default."""
+    ops = FakeOps()
+    alerts = Alerts.from_env({"TG_LOG_BOT_TOKEN": OPS_TOKEN, "TG_LOG_CHAT_ID": str(OPS_CHAT)}, background=False,
+                             client=httpx.Client(transport=httpx.MockTransport(ops.handler)))
+    assert alerts.enabled
+    alerts.draw_done(3, 0, False)
+    assert "message_thread_id" not in ops.calls[0]
+
+
+def test_no_real_topic_id_is_written_into_the_sources():
+    """The id of the maintainer's ops topic belongs to the server's .env, never to the repository.
+    It is built from parts here so that this file does not spell it out either."""
+    real_topic = str(1600 + 90)
+    root = Path(__file__).resolve().parent.parent
+    hits = [str(p.relative_to(root))
+            for folder in ("app", "scripts", "deploy", "docs", ".github", "frontend/src")
+            for p in (root / folder).rglob("*")
+            if p.is_file() and p.suffix in {".py", ".sh", ".md", ".yml", ".yaml", ".js", ".jsx", ".css", ".html"}
+            and re.search(rf"(?<![\w.]){real_topic}(?![\w.])", p.read_text(encoding="utf-8"))]
+    hits += [name for name in ("README.md", ".env.example", "docker-compose.yml", "docker-compose.heylark.yml")
+             if (root / name).exists()
+             and re.search(rf"(?<![\w.]){real_topic}(?![\w.])", (root / name).read_text(encoding="utf-8"))]
+    assert hits == []
 
 
 def test_the_topic_is_optional():

@@ -26,9 +26,17 @@ frontend/dist/
 .idea/
 .vscode/
 
-# local Claude Code settings (author/committer guard); never commit
-.claude/settings.local.json
+# local assistant settings (author/committer guard); never commit
+.claude/
 junit.xml
+
+# keys, host lists and dumps: never part of the repository
+santa_ci_deploy*
+*.pem
+*.key
+*.dump
+*.bak
+known_hosts
 
 # design mockups (not part of the app)
 frontend/_design/

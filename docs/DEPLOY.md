@@ -150,7 +150,7 @@ PROFILES_LOCK_AT=<ISO 8601 with timezone, e.g. 2027-12-20T12:00:00+03:00>   # RE
 DRAW_AT=<planned draw time, for the countdown>
 GIFT_DEADLINE=<ISO 8601 with timezone>
 REMINDER_HOURS_BEFORE_LOCK=48
-# SANTA_PINNED_PAIRS=<giver:receiver,...>   # optional, see README
+# SANTA_PINNED_PAIRS: an optional setting for pinned pairs, set only through the server's environment
 ```
 
 Participants must press `/start` in the notifying bot once, or they cannot be messaged

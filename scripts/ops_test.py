@@ -6,7 +6,7 @@ lock, жеребьёвка, рассылка, фоновая задача, вс�
 (TG_LOG_BOT_TOKEN, TG_LOG_CHAT_ID, TG_LOG_THREAD_SANTA), как в приложении. message_id живёт только в памяти,
 токен нигде не печатается. Код выхода 3, если хоть одно сообщение не отправилось или не удалилось.
 
-    TG_LOG_BOT_TOKEN=... TG_LOG_CHAT_ID=... TG_LOG_THREAD_SANTA=1690 python scripts/ops_test.py [TTL]
+    TG_LOG_BOT_TOKEN=... TG_LOG_CHAT_ID=... [TG_LOG_THREAD_SANTA=<id темы>] python scripts/ops_test.py [TTL]
 """
 from __future__ import annotations
 

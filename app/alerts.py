@@ -34,7 +34,7 @@ ENV_TOKEN = "TG_LOG_BOT_TOKEN"
 ENV_CHAT = "TG_LOG_CHAT_ID"
 ENV_THREAD = "TG_LOG_THREAD_SANTA"
 
-LABEL = "🎅 santa"                 # emoji and project key as in heylark-infra/ops/topics.env (santa: topic 1690)
+LABEL = "🎅 santa"                 # emoji and project key as in heylark-infra/ops/topics.env; the topic id is never spelled out here
 TIMEOUT = 5.0                      # seconds for one Bot API call
 MIN_INTERVAL = 15 * 60             # the same kind at most this often
 BURST_COUNT = 3                    # 5xx answers ...
