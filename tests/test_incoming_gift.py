@@ -98,12 +98,15 @@ def test_the_answer_never_points_at_the_giver(drawn):
 
 def test_there_is_nothing_to_steer_it_with(drawn):
     receiver = drawn.pairs()[1002]
+    # Somebody who is neither the giver nor the receiver. The draw is random: a fixed id here would,
+    # one time in four, be the receiver, who is rightly shown the tracking number.
+    bystander = next(u for u in NAMES if u not in (1002, receiver))
     sent(drawn, 1002, tracking=TRACK)
     for key in ("tg_id", "id", "user", "receiver", "giver", "giftee"):
-        r = drawn.get("/api/gift", 1003, params={key: receiver})
-        assert r.status_code == 200 and r.json() == gift(drawn, 1003) and TRACK not in r.text
-    for path in ("/api/gift/1003", f"/api/gift/{receiver}"):
-        assert drawn.get(path, 1003).status_code in (404, 405)
+        r = drawn.get("/api/gift", bystander, params={key: receiver})
+        assert r.status_code == 200 and r.json() == gift(drawn, bystander) and TRACK not in r.text
+    for path in (f"/api/gift/{bystander}", f"/api/gift/{receiver}"):
+        assert drawn.get(path, bystander).status_code in (404, 405)
     for method in ("POST", "PUT", "DELETE"):
         assert drawn.call(method, "/api/gift", 1002).status_code in (404, 405, 415)      # read-only: never a 200
 
