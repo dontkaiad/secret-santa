@@ -66,6 +66,43 @@ Open <http://localhost:5173>. You are participant 1002; start it with `DEMO_USER
 organizer and run the draw. The demo trusts a request header instead of a login, so it is for your
 own machine only. More in [`docs/INSTALL.md`](docs/INSTALL.md).
 
+## Deployment in production
+
+The app runs in production at `santa.heylark.dev`, on a VPS behind Caddy, for a closed group of
+friends. Access is by invitation only, with a Telegram login.
+
+A push to `main` runs the tests; only a green run deploys that exact commit over SSH, with a key that
+can run one command, then checks the new container's health and keeps the previous image for rolling
+back. See [`docs/DEPLOY.md`](docs/DEPLOY.md).
+
+## Run your own
+
+You can fork this repository and host it on your own server and subdomain, not only on localhost:
+[`docs/INSTALL.md`](docs/INSTALL.md) goes from a clean machine to a running app with Docker Compose.
+The demo above needs no login. A real install does.
+
+**No login service is included.** The app only reads a signed session cookie, so you need a login
+service of your own that issues it. It has to:
+
+1. Verify who the person is with Telegram. The app does not do this.
+2. Set a cookie named `hl_session`, signed with `itsdangerous` `URLSafeTimedSerializer` using the
+   same `SESSION_SECRET` as the app and the salt `heylark.session`, with the payload
+   `{"tg_id": <integer>}`. The app rejects a signature older than 30 days.
+3. Make the browser send that cookie to the app: for example, run both on subdomains of one domain
+   and set the cookie for the parent domain (with `HttpOnly`, `Secure` and `SameSite=Lax`).
+4. Answer at `LOGIN_URL`. Signed-out visitors are sent there with `?next=<the address they came
+   from>`. Send them back after checking that `next` is your own site.
+
+A valid cookie only says who somebody is. Whether they may play is a separate `approved` row in the
+`grants` table, with names in `people`: your login service or you maintain them. The steps are in
+[`docs/INSTALL.md`](docs/INSTALL.md#real-install). If you would rather use another scheme, write an
+adapter (`app/auth/base.py`) instead.
+
+For automated deploys, [`docs/DEPLOY.md`](docs/DEPLOY.md) and the scripts in `deploy/` follow the
+author's server: `docker-compose.heylark.yml` joins an existing Docker network where PostgreSQL and
+Caddy already run. Change the network name there to yours. In a fork, the *Deploy* workflow fails
+until you set its secrets; remove it if you do not want it.
+
 ## Security model
 
 * **Access by allow list.** Only people the auth adapter approves can use the app. By default that is
@@ -105,7 +142,7 @@ The draw runs once. The organizer can explicitly reset it, which deletes all pai
 
 ## Testing
 
-777 backend tests (pytest, against a real PostgreSQL) and 251 frontend tests (Vitest) at the time of
+779 backend tests (pytest, against a real PostgreSQL) and 251 frontend tests (Vitest) at the time of
 writing. You need Python 3.12, Node 20 and Docker:
 
 ```bash
@@ -118,19 +155,6 @@ TEST_DATABASE_URL=postgresql://postgres:test@127.0.0.1:5434/santa_test pytest
 
 The backend tests **drop and recreate the `public` schema** of `TEST_DATABASE_URL`: use a throwaway
 database only. CI fails if a test is skipped, and also scans the git history for secrets.
-
-## Deployment
-
-A push to `main` runs the tests; only a green run deploys that exact commit to a server over SSH,
-with a key that can run one command, then checks the new container's health and keeps the previous
-image for rolling back. See [`docs/DEPLOY.md`](docs/DEPLOY.md).
-
-## How it was built
-
-This project was built with Claude Code as an AI assistant. Kai, the author, set the requirements
-and the security rules, reviewed the results, and set up and maintains the server: the VPS, Docker
-Compose, Caddy, deployment, backups and monitoring. The backup and monitoring setup is not part of
-this repository.
 
 ## License
 

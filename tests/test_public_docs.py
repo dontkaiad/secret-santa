@@ -2,6 +2,8 @@
 import re
 from pathlib import Path
 
+from app.auth import heylark
+
 ROOT = Path(__file__).resolve().parent.parent
 DOCS = [ROOT / "README.md", *sorted((ROOT / "docs").glob("*.md"))]
 
@@ -25,3 +27,18 @@ def test_no_real_domain_or_address_in_the_public_documents():
     placeholders = {d for d in domains if d.endswith(".")}          # "login.<domain>" is cut at the "<"
     assert domains - allowed - placeholders == set()
     assert not re.search(r"\b\d{1,3}(\.\d{1,3}){3}\b", text.replace("127.0.0.1", ""))      # no IP address
+
+
+def test_the_only_production_host_named_is_the_apps_own():
+    text = "\n".join(p.read_text(encoding="utf-8") for p in DOCS)
+    hosts = {h.lower() for h in re.findall(r"(?:[A-Za-z0-9-]+\.)*heylark\.dev", text, re.I)}
+    assert hosts <= {"santa.heylark.dev"}, hosts
+
+
+def test_the_readme_tells_a_login_service_exactly_what_the_code_expects():
+    """Whoever writes their own login service works from the README: it must not drift from the adapter."""
+    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    days = heylark.SESSION_MAX_AGE_SECONDS // 86400
+    for part in (heylark.SESSION_COOKIE, heylark._SESSION_SALT, "URLSafeTimedSerializer", '"tg_id"',
+                 f"older than {days} days", "?next="):
+        assert part in readme, part
