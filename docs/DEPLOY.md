@@ -176,7 +176,7 @@ if the chat is a forum; leave it out for a plain chat. The bot must be a member 
 
 Every message follows the ops-group template (`<emoji> <b>🎅 santa</b> · <word>`, a title line, an
 italic line; the same look as the other projects). The 5xx alert names ROUTE TEMPLATES
-(`POST /api/admin/participants/{pid}`), never the real path, and it is repeated only when the
+(`PUT /api/admin/profiles/{tg_id}`), never the real path, and it is repeated only when the
 picture changes (a different set of top pairs, at most once a minute), not for more of the same.
 
 Alerts never contain names, Telegram ids, addresses, pairs, tokens or exception

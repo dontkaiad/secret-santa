@@ -4,7 +4,8 @@
   that carries {"tg_id": <int>}, set by a separate login service.
 * Access: an approved row in `grants (tg_id, app, status)` for AUTH_APP_NAME,
   in a separate auth database (AUTH_DATABASE_URL). Read-only.
-* Names: optional `people (tg_id, display_name)` table in the same database.
+* Names: a `people (tg_id, display_name)` table in the same database. The table must exist
+  (the queries read it); a person without a row simply has no name.
 """
 from __future__ import annotations
 

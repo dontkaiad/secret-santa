@@ -8,7 +8,7 @@
 * Never spammy: the same kind is sent at most once per 15 minutes (in-process; the
   app runs one worker). The 5xx burst has its own rules, see ErrorBurst.
 * Never revealing: texts are built from counters, exception CLASS names and ROUTE
-  TEMPLATES (`/api/admin/participants/{pid}`, never the real path) only. No names,
+  TEMPLATES (`/api/admin/profiles/{tg_id}`, never the real path) only. No names,
   ids, addresses, pairs, tokens or exception messages go in, so there is nothing to
   leak. The Bot API URL carries the token, so httpx's request logging is switched
   off and failures are logged by class name alone.

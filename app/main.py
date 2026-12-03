@@ -137,7 +137,7 @@ def create_app(
     allowed_origin = _origin_of(settings.site_url)
 
     def route_of(request: Request) -> str:
-        """`POST /api/admin/participants/{pid}`: the method and the route TEMPLATE. Never the real
+        """`PUT /api/admin/profiles/{tg_id}`: the method and the route TEMPLATE. Never the real
         path: it can carry ids and tokens."""
         route = request.scope.get("route")
         return f"{request.method} {getattr(route, 'path', None) or '(unmatched)'}"
