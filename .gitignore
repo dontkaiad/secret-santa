@@ -28,6 +28,8 @@ frontend/dist/
 
 # local assistant settings (author/committer guard); never commit
 .claude/
+# local working notes; never commit
+CLAUDE.md
 junit.xml
 
 # keys, host lists and dumps: never part of the repository
