@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { api as defaultApi } from '../api.js';
 import { formatMoment } from '../format.js';
 import { TEXT } from '../text.js';
+import PickupLine from './PickupLine.jsx';
 import TrackingLine from './TrackingLine.jsx';
 
 const I = TEXT.incoming;
@@ -36,6 +37,7 @@ export default function IncomingGift({ state, api = defaultApi }) {
       <h2 id="incoming-title" className="display section-title">{I.title}</h2>
       {when ? <p className="muted">{I.sentAt(when)}</p> : null}
       {gift.tracking ? <TrackingLine value={gift.tracking} /> : <p>{I.noTracking}</p>}
+      {gift.pickup ? <PickupLine value={gift.pickup} /> : null}
     </section>
   );
 }

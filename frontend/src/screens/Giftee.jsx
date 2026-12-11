@@ -3,11 +3,13 @@ import { api as defaultApi } from '../api.js';
 import { copyText, formatAddress } from '../address.js';
 import ConfirmDialog from '../components/ConfirmDialog.jsx';
 import { formatMoment } from '../format.js';
+import PickupLine from '../components/PickupLine.jsx';
 import TrackingLine from '../components/TrackingLine.jsx';
 import { explain, TEXT } from '../text.js';
 
 const G = TEXT.giftee;
 const TRACKING_MAX = 120;       // the server's limit (TRACKING_MAX in app/routes/public.py)
+const PICKUP_MAX = 200;         // the server's limit (PICKUP_MAX in app/routes/public.py)
 
 // Everything here comes from GET /api/giftee: the caller's own giftee, nothing
 // else. Who gives to the caller is never known to the page. All values are
@@ -20,6 +22,7 @@ export default function Giftee({ api = defaultApi, state }) {
   const [sending, setSending] = useState(false);
   const [sendError, setSendError] = useState(null);
   const [tracking, setTracking] = useState('');       // typed in the confirm dialog; kept if the send fails
+  const [pickup, setPickup] = useState('');           // the same for "where to pick it up"
   const [copy, setCopy] = useState('idle');           // idle | copied | manual
   const sendingRef = useRef(false);
   const manualRef = useRef(null);
@@ -91,13 +94,19 @@ export default function Giftee({ api = defaultApi, state }) {
     setSending(true);
     setSendError(null);
     try {
-      const value = tracking.trim();
-      const result = await api.post('/api/giftee/sent', value ? { tracking: value } : {});
+      const body = {};
+      if (tracking.trim()) body.tracking = tracking.trim();
+      if (pickup.trim()) body.pickup = pickup.trim();
+      const result = await api.post('/api/giftee/sent', body);
       setData((d) => ({ ...d, gift_status: result.gift_status, sent_at: result.sent_at,
-        tracking: result.tracking || null }));
+        tracking: result.tracking || null, pickup: result.pickup || null }));
     } catch (error) {
       const fields = error && error.data && error.data.fields;
-      setSendError(Array.isArray(fields) && fields.includes('tracking') ? G.trackingInvalid : explain(error));
+      const refused = Array.isArray(fields)
+        ? [fields.includes('tracking') ? G.trackingInvalid : null, fields.includes('pickup') ? G.pickupInvalid : null]
+          .filter(Boolean)
+        : [];
+      setSendError(refused.length ? refused.join(' ') : explain(error));
     } finally {
       sendingRef.current = false;
       setSending(false);
@@ -153,6 +162,7 @@ export default function Giftee({ api = defaultApi, state }) {
                 <p className="sent-badge">{G.sent}</p>
                 {data.sent_at ? <p className="muted small">{G.sentAt(formatMoment(data.sent_at, zone))}</p> : null}
                 {data.tracking ? <TrackingLine value={data.tracking} /> : null}
+                {data.pickup ? <PickupLine value={data.pickup} /> : null}
                 <p>{G.sentThanks}</p>
               </>
             ) : (
@@ -182,6 +192,13 @@ export default function Giftee({ api = defaultApi, state }) {
               autoComplete="off" autoCapitalize="off" spellCheck={false} aria-describedby="tracking-hint"
               onChange={(e) => setTracking(e.target.value)} />
             <p id="tracking-hint" className="muted small">{G.trackingHint}</p>
+          </div>
+          <div className="field">
+            <label htmlFor="pickup">{G.pickupLabel}</label>
+            <input id="pickup" className="input" type="text" value={pickup} maxLength={PICKUP_MAX}
+              autoComplete="off" spellCheck={false} aria-describedby="pickup-hint"
+              onChange={(e) => setPickup(e.target.value)} />
+            <p id="pickup-hint" className="muted small">{G.pickupHint}</p>
           </div>
         </ConfirmDialog>
       ) : null}

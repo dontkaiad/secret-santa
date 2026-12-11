@@ -57,8 +57,17 @@ push to main ──► workflow "Tests" (backend, frontend, image, secret scan)
   on a click only: neither the site nor the app ever contacts 17track, and the CSP is unchanged.
   The receiver also sees a "a gift was sent to you" block on the home screen (date, number, copy, parcel
   link), fed by `GET /api/gift`: it finds the row by `receiver_tg_id` = the session's user and returns only
-  `{sent, sent_at, tracking}`, never the giver or anything pointing at them; before the draw and before the
-  gift is sent it is `{false, null, null}` for everyone, so the block simply does not exist.
+  `{sent, sent_at, tracking, pickup}`, never the giver or anything pointing at them; before the draw and
+  before the gift is sent it is `{false, null, null, null}` for everyone, so the block simply does not exist.
+* **Pickup place** ("where to pick it up": a pickup point or an address; optional, typed by the giver in the
+  same dialog, up to 200 characters of plain text, same character rules as the tracking number). It lives
+  only in `draw.pickup` on the giver's own row (migration `004`: a nullable column with no default, safe
+  on a live database, existing rows stay NULL, and code from before it simply ignores it), so a draw reset
+  removes it with the row. The receiver gets it as a separate line, "Где забирать: ...", in the Telegram
+  "gift sent" message and in the "a gift was sent to you" block; the giver sees what they typed on their own
+  screen. It is plain text and never part of the 17track link (only the tracking number is). Like the
+  tracking number, it is not in any admin answer, `admin_audit`, `notify_log`, ops alert, log line or error
+  text. Nothing to configure.
 
 ## One-time setup
 

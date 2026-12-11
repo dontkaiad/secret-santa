@@ -50,7 +50,7 @@ def story(make_world, caplog, pinned):
     look("draw again", "POST", "/api/admin/draw", ADMIN, {"force": True})
     look("resend", "POST", "/api/admin/notify/resend", ADMIN, {"kind": "draw_done"})
     look("edit", "PUT", "/api/admin/profiles/1003", ADMIN, {"confirm": True, "addr_city": "Другой"})
-    look("sent", "POST", "/api/giftee/sent", 1003, {})
+    look("sent", "POST", "/api/giftee/sent", 1003, {"pickup": "P-1"})
     look("status last", "GET", "/api/admin/status", ADMIN)
     look("reset", "POST", "/api/admin/reset", ADMIN, {"confirm": True})
     look("draw after reset", "POST", "/api/admin/draw", ADMIN, {"force": False})

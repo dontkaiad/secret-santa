@@ -21,6 +21,7 @@ from app.phases import DRAWN, current_phase, profiles_locked
 router = APIRouter(prefix="/api")
 
 TRACKING_MAX = 120      # characters; the same number is in migrations/003 and the frontend
+PICKUP_MAX = 200        # characters; the same number is in migrations/004 and the frontend
 
 
 def iso(moment: Optional[datetime]) -> Optional[str]:
@@ -50,21 +51,23 @@ class CardPatch(BaseModel):
 
 
 class SentBody(BaseModel):
-    """What the giver may add when marking a gift as sent: an optional tracking number.
-    Text only, edges trimmed, at most TRACKING_MAX characters, no control characters.
-    A rejection names the field and never echoes the value (see errors.py)."""
+    """What the giver may add when marking a gift as sent: an optional tracking number and an optional
+    "where to pick it up" (a pickup point or an address). Both are text only, edges trimmed, no control
+    characters; at most TRACKING_MAX / PICKUP_MAX characters. Only `tracking` ever goes into the parcel
+    link; `pickup` is shown as text. A rejection names the field and never echoes the value (see errors.py)."""
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
     tracking: Optional[StrictStr] = Field(None, max_length=TRACKING_MAX)
+    pickup: Optional[StrictStr] = Field(None, max_length=PICKUP_MAX)
 
-    @field_validator("tracking")
+    @field_validator("tracking", "pickup")
     @classmethod
     def _printable(cls, value: Optional[str]) -> Optional[str]:
         # Cc/Cf/Cs/Co/Cn (newlines, tabs, zero-width and bidi marks...) and the line/paragraph separators.
         if value and any(unicodedata.category(c)[0] == "C" or unicodedata.category(c) in ("Zl", "Zp")
                          for c in value):
             raise ValueError("control characters")
-        return value or None            # empty means "no tracking number"
+        return value or None            # empty means "not given": NULL, never an empty string
 
 
 def own_card(row: Dict, locked: bool) -> Dict:
@@ -140,7 +143,8 @@ def giftee(request: Request, tg_id: int = Depends(current_user),
     if current_phase(now, settings.profiles_lock_at, done) != DRAWN:
         return {"drawn": False}
     pair = conn.execute(
-        "SELECT receiver_tg_id, gift_status, sent_at, tracking FROM draw WHERE giver_tg_id = %s", (tg_id,)
+        "SELECT receiver_tg_id, gift_status, sent_at, tracking, pickup FROM draw WHERE giver_tg_id = %s",
+        (tg_id,)
     ).fetchone()
     if pair is None:
         return {"drawn": True, "assigned": False}
@@ -160,21 +164,25 @@ def giftee(request: Request, tg_id: int = Depends(current_user),
         "gift_status": pair["gift_status"],
         "sent_at": iso(pair["sent_at"]),
         "tracking": pair["tracking"],       # what THIS giver entered; nobody else's row is ever read
+        "pickup": pair["pickup"],
     }
 
 
 @router.get("/gift")
 def incoming_gift(tg_id: int = Depends(current_user), conn: psycopg.Connection = Depends(get_conn)):
     """What the CALLER, as a receiver, may know about the gift that is coming to them: whether it was
-    sent, when, and the tracking number the giver typed. Nothing else, ever: no id of the giver, no name,
-    no card, no flag that says anything about who it is. The row is found by receiver_tg_id = the
-    session's user; there is no parameter to vary. Always the same three keys: before the draw, before
-    the gift is sent, and for someone nobody gives to, the answer is the same {sent: false, null, null}."""
+    sent, when, and the tracking number and the pickup place the giver typed. Nothing else, ever: no id of
+    the giver, no name, no card, no flag that says anything about who it is. The row is found by
+    receiver_tg_id = the session's user; there is no parameter to vary. Always the same four keys: before
+    the draw, before the gift is sent, and for someone nobody gives to, the answer is the same
+    {sent: false, sent_at: null, tracking: null, pickup: null}."""
     row = conn.execute(
-        "SELECT gift_status, sent_at, tracking FROM draw WHERE receiver_tg_id = %s", (tg_id,)).fetchone()
+        "SELECT gift_status, sent_at, tracking, pickup FROM draw WHERE receiver_tg_id = %s", (tg_id,)
+    ).fetchone()
     if row is None or row["gift_status"] != "sent":
-        return {"sent": False, "sent_at": None, "tracking": None}
-    return {"sent": True, "sent_at": iso(row["sent_at"]), "tracking": row["tracking"]}
+        return {"sent": False, "sent_at": None, "tracking": None, "pickup": None}
+    return {"sent": True, "sent_at": iso(row["sent_at"]), "tracking": row["tracking"],
+            "pickup": row["pickup"]}
 
 
 @router.post("/giftee/sent")
@@ -184,16 +192,17 @@ def mark_sent(body: SentBody, request: Request, tasks: BackgroundTasks,
     if not draw_done(conn):
         raise ApiError(409, "not_drawn")
     first = conn.execute(
-        "UPDATE draw SET gift_status = 'sent', sent_at = %s, tracking = %s "
+        "UPDATE draw SET gift_status = 'sent', sent_at = %s, tracking = %s, pickup = %s "
         "WHERE giver_tg_id = %s AND gift_status = 'pending' RETURNING receiver_tg_id",
-        (now, body.tracking, tg_id)).fetchone()
+        (now, body.tracking, body.pickup, tg_id)).fetchone()
     conn.commit()                       # notify only after the change is saved
     notifier = request.app.state.notifier
     if first and notifier:
         tasks.add_task(notifier.notify_gift_sent, [first["receiver_tg_id"]])
     pair = conn.execute(
-        "SELECT gift_status, sent_at, tracking FROM draw WHERE giver_tg_id = %s", (tg_id,)).fetchone()
+        "SELECT gift_status, sent_at, tracking, pickup FROM draw WHERE giver_tg_id = %s", (tg_id,)
+    ).fetchone()
     if pair is None:
         raise ApiError(404, "not_assigned")
     return {"gift_status": pair["gift_status"], "sent_at": iso(pair["sent_at"]),
-            "tracking": pair["tracking"]}
+            "tracking": pair["tracking"], "pickup": pair["pickup"]}

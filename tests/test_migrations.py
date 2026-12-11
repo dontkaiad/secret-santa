@@ -32,7 +32,7 @@ def _add(conn, *ids):
 
 
 def test_migrate_applies_and_is_idempotent(conn):
-    assert db.migrate(conn) == ["001_init.sql", "003_draw_tracking.sql"]
+    assert db.migrate(conn) == ["001_init.sql", "003_draw_tracking.sql", "004_draw_pickup.sql"]
     assert db.migrate(conn) == []
 
 
@@ -121,7 +121,7 @@ def test_003_keeps_the_rows_of_a_live_database_and_adds_an_empty_nullable_column
     conn.execute("INSERT INTO draw (giver_tg_id, receiver_tg_id, gift_status, sent_at) "
                  "VALUES (1001, 1002, 'sent', now()), (1002, 1001, 'pending', NULL)")
     conn.commit()
-    assert db.migrate(conn) == ["003_draw_tracking.sql"]
+    assert db.migrate(conn) == ["003_draw_tracking.sql", "004_draw_pickup.sql"]
     rows = conn.execute("SELECT giver_tg_id, gift_status, tracking FROM draw ORDER BY giver_tg_id").fetchall()
     assert [(r["giver_tg_id"], r["gift_status"], r["tracking"]) for r in rows] == [
         (1001, "sent", None), (1002, "pending", None)]
@@ -142,5 +142,42 @@ def test_the_column_holds_up_to_120_characters_and_never_an_empty_string(conn):
     for bad, giver in (("я" * 121, 3), ("", 4)):
         with pytest.raises(psycopg.errors.CheckViolation):
             conn.execute("INSERT INTO draw (giver_tg_id, receiver_tg_id, tracking) VALUES (%s, %s, %s)",
+                         (giver, giver + 10, bad))
+        conn.rollback()
+
+
+# --- 004: where to pick the parcel up ---------------------------------------------------------
+
+def test_004_keeps_the_rows_of_a_live_database_and_adds_an_empty_nullable_column(conn, tmp_path):
+    """Run on a database that already holds a draw (with a tracking number on one row): only a column is
+    added. Every existing row comes out exactly as it went in, with pickup NULL."""
+    for name in ("001_init.sql", "003_draw_tracking.sql"):
+        (tmp_path / name).write_text((db.MIGRATIONS_DIR / name).read_text())
+    assert db.migrate(conn, tmp_path) == ["001_init.sql", "003_draw_tracking.sql"]
+    conn.execute("INSERT INTO draw (giver_tg_id, receiver_tg_id, gift_status, sent_at, tracking) "
+                 "VALUES (1001, 1002, 'sent', now(), 'RB1'), (1002, 1001, 'pending', NULL, NULL)")
+    conn.commit()
+    before = conn.execute("SELECT * FROM draw ORDER BY giver_tg_id").fetchall()
+    assert db.migrate(conn) == ["004_draw_pickup.sql"]
+    after = conn.execute("SELECT * FROM draw ORDER BY giver_tg_id").fetchall()
+    assert [{k: v for k, v in r.items() if k != "pickup"} for r in after] == before
+    assert [r["pickup"] for r in after] == [None, None]
+    column = conn.execute("SELECT is_nullable, column_default FROM information_schema.columns "
+                          "WHERE table_name = 'draw' AND column_name = 'pickup'").fetchone()
+    assert column == {"is_nullable": "YES", "column_default": None}
+
+
+def test_004_can_be_run_twice(conn):
+    db.migrate(conn)
+    conn.execute((db.MIGRATIONS_DIR / "004_draw_pickup.sql").read_text())    # IF NOT EXISTS: harmless
+    conn.commit()
+
+
+def test_the_pickup_column_holds_up_to_200_characters_and_never_an_empty_string(conn):
+    db.migrate(conn)
+    conn.execute("INSERT INTO draw (giver_tg_id, receiver_tg_id, pickup) VALUES (1, 2, %s)", ("я" * 200,))
+    for bad, giver in (("я" * 201, 3), ("", 4)):
+        with pytest.raises(psycopg.errors.CheckViolation):
+            conn.execute("INSERT INTO draw (giver_tg_id, receiver_tg_id, pickup) VALUES (%s, %s, %s)",
                          (giver, giver + 10, bad))
         conn.rollback()

@@ -43,10 +43,11 @@ the pairs, refuse unfilled cards unless forced, write pairs and audit row, commi
 sent by a background task of that request.
 
 **After the draw.** `GET /api/giftee` returns the card of the caller's receiver, found by the
-caller's id. `POST /api/giftee/sent` marks the gift sent, optionally with a tracking number, and
-messages the receiver. `GET /api/gift` tells the caller whether a gift to them was sent, when, and
-the tracking number. The parcel link points to a third-party tracking site and is followed only on a
-click.
+caller's id. `POST /api/giftee/sent` marks the gift sent, optionally with a tracking number and a
+"where to pick it up" text, and messages the receiver. `GET /api/gift` tells the caller whether a gift
+to them was sent, when, the tracking number and the pickup text. The parcel link points to a
+third-party tracking site, is made from the tracking number alone (never the pickup text), and is
+followed only on a click.
 
 **Reset.** `POST /api/admin/reset` deletes the pairs and the send log of the draw, gift and organizer
 messages, so a new draw starts clean.
@@ -59,7 +60,7 @@ foreign keys, and a person who never opened the site can still be drawn.
 | Table | Columns | Notes |
 |---|---|---|
 | `profiles` | `tg_id` (PK), `name`, `likes`, `dislikes`, `addr_fio`, `addr_country`, `addr_city`, `addr_zip`, `addr_line`, `addr_phone`, `updated_at` | one card per person |
-| `draw` | `giver_tg_id` (PK), `receiver_tg_id` (unique), `gift_status` (`pending`/`sent`), `sent_at`, `tracking` | `CHECK (giver_tg_id <> receiver_tg_id)`; tracking is 1 to 120 characters or null |
+| `draw` | `giver_tg_id` (PK), `receiver_tg_id` (unique), `gift_status` (`pending`/`sent`), `sent_at`, `tracking`, `pickup` | `CHECK (giver_tg_id <> receiver_tg_id)`; tracking is 1 to 120 characters or null; pickup is 1 to 200 characters or null |
 | `settings` | `id` (always 1), `draw_done`, `drawn_at` | the row the draw locks |
 | `notify_log` | `kind`, `tg_id` (together PK), `status`, `attempts`, `error`, `created_at`, `updated_at` | `status`: `sending`, `sent`, `failed`, `blocked`; `error` is a short code |
 | `admin_audit` | `id`, `admin_tg_id`, `action`, `target_tg_id`, `detail`, `created_at` | `detail` is validated: field names or a count |

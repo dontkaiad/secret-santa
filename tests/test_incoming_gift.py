@@ -4,8 +4,8 @@ import pytest
 from tests.support import ADMIN, NAMES
 from tests.test_pinned_is_invisible import shape
 
-KEYS = {"sent", "sent_at", "tracking"}
-NOTHING = {"sent": False, "sent_at": None, "tracking": None}
+KEYS = {"sent", "sent_at", "tracking", "pickup"}
+NOTHING = {"sent": False, "sent_at": None, "tracking": None, "pickup": None}
 TRACK = "RB123456789CN"
 EVERYONE = (ADMIN, *NAMES)
 
@@ -120,11 +120,11 @@ def test_the_same_structure_for_every_receiver_including_the_pinned_one(make_wor
     before = {u: shape(gift(w, u)) for u in EVERYONE}
     assert len({repr(v) for v in before.values()}) == 1
     for giver in (1002, 1003, 1004):
-        sent(w, giver, tracking=f"T-{giver}")
+        sent(w, giver, tracking=f"T-{giver}", pickup=f"P-{giver}")
     receivers = {w.pairs()[g] for g in (1002, 1003, 1004)}
     pinned = shape(gift(w, 1001))
     for user in receivers:
-        assert shape(gift(w, user)) == pinned == {"sent": "bool", "sent_at": "str", "tracking": "str"}
+        assert shape(gift(w, user)) == pinned == {"sent": "bool", "sent_at": "str", "tracking": "str", "pickup": "str"}
     for user in set(EVERYONE) - receivers:
         assert shape(gift(w, user)) == shape(NOTHING) == before[user]
 

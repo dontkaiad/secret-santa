@@ -14,7 +14,7 @@ _Screenshots on demo data will be added here._
 * A card per person: what they like, what they would rather not get, a shipping address.
 * A countdown, and cards that become read-only at a set time.
 * One-press draw by the organizer, with a warning about unfilled cards.
-* "I sent the gift", with an optional tracking number; the receiver is told, without learning from whom.
+* "I sent the gift", with an optional tracking number and an optional "where to pick it up"; the receiver is told, without learning from whom.
 * Telegram messages to participants: draw done, fill-in reminder, gift sent.
 * Optional alerts to an ops chat: card collection progress and failures, as counters.
 * An organizer page with counts, who has not filled in a card, and a write-only card correction form.
@@ -112,11 +112,11 @@ until you set its secrets; remove it if you do not want it.
   session decides. A receiver learns that a gift was sent, never by whom. No organizer endpoint
   returns pairs or card contents. Participants do see each other's names and whether each card is
   filled in.
-* **What is stored:** the card (name, likes, dislikes, address, phone), the pairs, gift status and
-  tracking number, a log of which message was sent to which Telegram id, and an organizer audit log
+* **What is stored:** the card (name, likes, dislikes, address, phone), the pairs, gift status,
+  tracking number and pickup place, a log of which message was sent to which Telegram id, and an organizer audit log
   with field names and counts. The app does not encrypt these columns.
 * **What the app does not put in its logs and alerts:** names, addresses, card contents, pairs,
-  tracking numbers and tokens. The web server's access log does record request paths and client
+  tracking numbers, pickup places and tokens. The web server's access log does record request paths and client
   addresses, and one path, the organizer's card correction, contains a participant's id.
 * **Browser side:** state-changing requests need the site's own `Origin` and a JSON body, API answers
   are `no-store`, and a Content Security Policy forbids inline scripts and styles.

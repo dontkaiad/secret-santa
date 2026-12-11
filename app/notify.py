@@ -130,12 +130,14 @@ def tracking_url(tracking: str) -> str:
     return TRACK_URL_TEMPLATE + quote(tracking, safe="")
 
 
-def gift_sent_text(settings: Settings, tracking: Optional[str] = None) -> str:
+def gift_sent_text(settings: Settings, tracking: Optional[str] = None, pickup: Optional[str] = None) -> str:
     """Plain text, no parse_mode (see BotApiSender.send): a tracking number may hold any
-    character and is shown as typed, then once more as a link to follow the parcel.
-    Never names the giver."""
+    character and is shown as typed, then once more as a link to follow the parcel. The pickup place,
+    if there is one, is a line of its own after that and is NOT part of the link: only the tracking
+    number goes to the tracking site. Never names the giver."""
     track = f"\nТрек-номер: {tracking}\nПроверить посылку: {tracking_url(tracking)}" if tracking else ""
-    return f"🎁 Твой тайный санта отправил тебе подарок. Жди посылку!{track}{_link(settings)}"
+    where = f"\nГде забирать: {pickup}" if pickup else ""
+    return f"🎁 Твой тайный санта отправил тебе подарок. Жди посылку!{track}{where}{_link(settings)}"
 
 
 def fill_reminder_text(settings: Settings, lock_at: datetime) -> str:
@@ -183,12 +185,14 @@ class Notifier:
 
     def notify_gift_sent(self, tg_ids: Iterable[int], *, manual: bool = False,
                          include_unconfirmed: bool = False) -> None:
-        # The text differs per recipient (the tracking number is on the draw row of whoever gives
-        # to them), so it is built at send time: a retry or a manual resend carries it too.
+        # The text differs per recipient (the tracking number and the pickup place are on the draw row
+        # of whoever gives to them), so it is built at send time: a retry or a manual resend carries them too.
         def text_for(conn: psycopg.Connection, tg_id: int) -> str:
-            row = conn.execute("SELECT tracking FROM draw WHERE receiver_tg_id = %s AND gift_status = 'sent'",
-                               (tg_id,)).fetchone()
-            return gift_sent_text(self.settings, row["tracking"] if row else None)
+            row = conn.execute(
+                "SELECT tracking, pickup FROM draw WHERE receiver_tg_id = %s AND gift_status = 'sent'",
+                (tg_id,)).fetchone()
+            return gift_sent_text(self.settings, row["tracking"] if row else None,
+                                  row["pickup"] if row else None)
 
         self.send_batch(GIFT_SENT, tg_ids, text_for, manual=manual, include_unconfirmed=include_unconfirmed)
 
